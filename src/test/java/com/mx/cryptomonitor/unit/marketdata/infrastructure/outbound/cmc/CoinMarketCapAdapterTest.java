@@ -8,12 +8,15 @@ import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapAccessException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapInvalidParamException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapServerException;
+import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapSymbolNotFoundException;
 import com.mx.cryptomonitor.marketdata.domain.model.AssetType;
 import com.mx.cryptomonitor.marketdata.domain.model.ProviderId;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.CoinMarketCapProperties;
@@ -77,38 +80,21 @@ class CoinMarketCapAdapterTest {
     assertThat(result.provider()).isEqualTo(ProviderId.COINMARKETCAP);
   }
 
-  @Test
-  void getCryptoPriceShouldReturnCachedQuoteWhenSameSymbolIsRequestedAgain() {
+  @ParameterizedTest
+  @ValueSource(ints = {401, 402, 403})
+  void accessErrorsAreNotConfusedWithAnUnknownSymbol(int status) {
+    // ADR-0036: llave revocada, plan vencido o cuota agotada deben pasar al respaldo.
     CoinMarketCapAdapter adapter = newAdapter(true);
-    int requestsBefore = mockWebServer.getRequestCount();
     mockWebServer.enqueue(
         new MockResponse()
-            .setResponseCode(200)
+            .setResponseCode(status)
             .addHeader("Content-Type", "application/json")
-            .setBody(
-                """
-                {
-                  "status": {"error_code": 0, "error_message": null},
-                  "data": {
-                    "BTC": [
-                      {
-                        "symbol": "BTC",
-                        "quote": {
-                          "USD": {
-                            "price": 69512.67
-                          }
-                        }
-                      }
-                    ]
-                  }
-                }
-                """));
+            .setBody("{\"status\":{\"error_code\":1006}}"));
 
-    var first = adapter.getCryptoPrice("btc").block();
-    var second = adapter.getCryptoPrice("BTC").block();
-
-    assertThat(second).isEqualTo(first);
-    assertThat(mockWebServer.getRequestCount() - requestsBefore).isEqualTo(1);
+    assertThatThrownBy(() -> adapter.getCryptoPrice("BTC").block())
+        .isInstanceOf(CoinMarketCapAccessException.class)
+        .isNotInstanceOf(CoinMarketCapInvalidParamException.class)
+        .hasMessageContaining("HTTP " + status);
   }
 
   @Test
@@ -153,7 +139,7 @@ class CoinMarketCapAdapterTest {
             .setBody("invalid symbol"));
 
     assertThatThrownBy(() -> adapter.getCryptoPrice("BTC").block())
-        .isInstanceOf(CoinMarketCapInvalidParamException.class)
+        .isInstanceOf(CoinMarketCapSymbolNotFoundException.class)
         .hasMessageContaining("Invalid parameters: invalid symbol");
   }
 
@@ -257,7 +243,7 @@ class CoinMarketCapAdapterTest {
                 """));
 
     assertThatThrownBy(() -> adapter.getCryptoPrice("BTC").block())
-        .isInstanceOf(CoinMarketCapInvalidParamException.class)
+        .isInstanceOf(CoinMarketCapSymbolNotFoundException.class)
         .hasMessageContaining("Symbol not found: BTC");
   }
 
@@ -279,7 +265,7 @@ class CoinMarketCapAdapterTest {
                 """));
 
     assertThatThrownBy(() -> adapter.getCryptoPrice("BTC").block())
-        .isInstanceOf(CoinMarketCapInvalidParamException.class)
+        .isInstanceOf(CoinMarketCapSymbolNotFoundException.class)
         .hasMessageContaining("No data for symbol: BTC");
   }
 
@@ -289,10 +275,6 @@ class CoinMarketCapAdapterTest {
     CoinMarketCapProperties props =
         new CoinMarketCapProperties(
             baseUrl, "demo-key", Duration.ofSeconds(2), Duration.ofMinutes(1), "USD", enabled);
-    return new CoinMarketCapAdapter(
-        webClient,
-        props,
-        meterRegistry,
-        new ConcurrentMapCacheManager(CoinMarketCapAdapter.CACHE_NAME));
+    return new CoinMarketCapAdapter(webClient, props, meterRegistry);
   }
 }

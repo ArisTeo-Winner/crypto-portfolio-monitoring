@@ -4,19 +4,20 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
-import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
+import com.mx.cryptomonitor.marketdata.application.port.out.CryptoSpotPriceProvider;
+import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapAccessException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapInvalidParamException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapServerException;
+import com.mx.cryptomonitor.marketdata.domain.exception.CoinMarketCapSymbolNotFoundException;
 import com.mx.cryptomonitor.marketdata.domain.model.AssetType;
 import com.mx.cryptomonitor.marketdata.domain.model.Money;
 import com.mx.cryptomonitor.marketdata.domain.model.PriceQuote;
@@ -30,39 +31,47 @@ import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
+/**
+ * Proveedor primario del precio actual de cripto (ADR-0036). La caché {@code cryptoPrices} vive en
+ * {@code CryptoSpotPriceOrchestrator}, delante de toda la cadena.
+ */
 @Component
 @Slf4j
-public class CoinMarketCapAdapter implements AssetPricePort {
-
-  public static final String CACHE_NAME = "cryptoPrices";
+public class CoinMarketCapAdapter implements CryptoSpotPriceProvider {
 
   private final WebClient webClient;
   private final CoinMarketCapProperties props;
   private final MeterRegistry meterRegistry;
-  private final CacheManager cacheManager;
 
   public CoinMarketCapAdapter(
       @Qualifier("coinMarketCapWebClient") WebClient webClient,
       CoinMarketCapProperties props,
-      MeterRegistry meterRegistry,
-      CacheManager cacheManager) {
+      MeterRegistry meterRegistry) {
     this.webClient = webClient;
     this.props = props;
     this.meterRegistry = meterRegistry;
-    this.cacheManager = cacheManager;
   }
 
   @Override
+  public String providerName() {
+    return "coinmarketcap";
+  }
+
+  @Override
+  public Mono<PriceQuote> latest(String symbol) {
+    return getCryptoPrice(symbol);
+  }
+
+  public Mono<BigDecimal> getCryptoPriceAmount(String symbol) {
+    return getCryptoPrice(symbol).map(priceQuote -> priceQuote.price().amount());
+  }
+
   public Mono<PriceQuote> getCryptoPrice(String symbol) {
     if (!props.enabled()) {
       return Mono.error(new CoinMarketCapServerException("CoinMarketCap integration is disabled"));
     }
 
     String normalizedSymbol = normalizeSymbol(symbol);
-    PriceQuote cachedQuote = getCachedQuote(normalizedSymbol);
-    if (cachedQuote != null) {
-      return Mono.just(cachedQuote);
-    }
 
     return Mono.defer(
         () -> {
@@ -84,15 +93,28 @@ public class CoinMarketCapAdapter implements AssetPricePort {
                     if (response.statusCode().value() == 429) {
                       return Mono.error(new CoinMarketCapRateLimitException("Rate limit exceeded"));
                     }
-                    if (response.statusCode().value() == 400) {
+                    int status = response.statusCode().value();
+                    if (status == 400) {
+                      // CoinMarketCap responde 400 cuando el simbolo no existe en su catalogo.
                       return response
                           .bodyToMono(String.class)
                           .defaultIfEmpty("Invalid parameters")
                           .flatMap(
                               body ->
                                   Mono.error(
-                                      new CoinMarketCapInvalidParamException(
+                                      new CoinMarketCapSymbolNotFoundException(
                                           "Invalid parameters: " + body)));
+                    }
+                    if (status == 401 || status == 402 || status == 403) {
+                      // Llave revocada, plan vencido o cuota agotada: no dice nada del simbolo.
+                      return response
+                          .releaseBody()
+                          .then(
+                              Mono.error(
+                                  new CoinMarketCapAccessException(
+                                      "CoinMarketCap rechazo la llave o el plan (HTTP "
+                                          + status
+                                          + ")")));
                     }
                     return response
                         .bodyToMono(String.class)
@@ -120,8 +142,10 @@ public class CoinMarketCapAdapter implements AssetPricePort {
               .retryWhen(
                   Retry.backoff(3, Duration.ofMillis(500))
                       .filter(
+                          // Una llave o un plan rechazados no se arreglan reintentando.
                           throwable ->
-                              throwable instanceof CoinMarketCapServerException
+                              (throwable instanceof CoinMarketCapServerException
+                                      && !(throwable instanceof CoinMarketCapAccessException))
                                   || throwable instanceof java.util.concurrent.TimeoutException)
                       .onRetryExhaustedThrow(
                           (retryBackoffSpec, retrySignal) ->
@@ -129,7 +153,6 @@ public class CoinMarketCapAdapter implements AssetPricePort {
                                   "External service failed after max retries",
                                   retrySignal.failure())))
               .flatMap(response -> extractPrice(response, normalizedSymbol))
-              .doOnSuccess(priceQuote -> putCachedQuote(normalizedSymbol, priceQuote))
               .doOnSuccess(
                   pq -> {
                     sample.stop(
@@ -151,11 +174,6 @@ public class CoinMarketCapAdapter implements AssetPricePort {
         });
   }
 
-  @Override
-  public Mono<BigDecimal> getCryptoPriceAmount(String symbol) {
-    return getCryptoPrice(symbol).map(priceQuote -> priceQuote.price().amount());
-  }
-
   private Mono<PriceQuote> extractPrice(CmcQuotesLatestResponse response, String symbol) {
     if (response.status() != null && response.status().error_code() != 0) {
       String msg = "CMC API Error: " + response.status().error_message();
@@ -164,12 +182,12 @@ public class CoinMarketCapAdapter implements AssetPricePort {
 
     Map<String, List<CmcCrypto>> data = response.data();
     if (data == null || !data.containsKey(symbol)) {
-      return Mono.error(new CoinMarketCapInvalidParamException("Symbol not found: " + symbol));
+      return Mono.error(new CoinMarketCapSymbolNotFoundException("Symbol not found: " + symbol));
     }
 
     List<CmcCrypto> cryptoList = data.get(symbol);
     if (cryptoList == null || cryptoList.isEmpty()) {
-      return Mono.error(new CoinMarketCapInvalidParamException("No data for symbol: " + symbol));
+      return Mono.error(new CoinMarketCapSymbolNotFoundException("No data for symbol: " + symbol));
     }
 
     CmcCrypto cryptoData = cryptoList.get(0);
@@ -191,30 +209,6 @@ public class CoinMarketCapAdapter implements AssetPricePort {
     if (symbol == null || symbol.trim().isEmpty()) {
       throw new CoinMarketCapInvalidParamException("Symbol cannot be empty");
     }
-    return symbol.trim().toUpperCase();
-  }
-
-  private PriceQuote getCachedQuote(String symbol) {
-    try {
-      Cache cache = cacheManager.getCache(CACHE_NAME);
-      if (cache == null) {
-        return null;
-      }
-      return cache.get(symbol, PriceQuote.class);
-    } catch (RuntimeException ex) {
-      log.warn("CoinMarketCap price cache read failed for {}", symbol, ex);
-      return null;
-    }
-  }
-
-  private void putCachedQuote(String symbol, PriceQuote priceQuote) {
-    try {
-      Cache cache = cacheManager.getCache(CACHE_NAME);
-      if (cache != null) {
-        cache.put(symbol, priceQuote);
-      }
-    } catch (RuntimeException ex) {
-      log.warn("CoinMarketCap price cache write failed for {}", symbol, ex);
-    }
+    return symbol.trim().toUpperCase(Locale.ROOT);
   }
 }
