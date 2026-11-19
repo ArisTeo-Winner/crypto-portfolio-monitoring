@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -25,7 +26,6 @@ import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.CryptoHistoricalPricePoint;
 import com.mx.cryptomonitor.marketdata.application.port.out.CryptoHistoricalPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.FxRateHistoryPort;
-import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockSplitPort;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHoldingsPerformanceResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioEntryPort;
@@ -55,7 +55,7 @@ public class PortfolioService
       Set.of("CRYPTO", "STOCK", "ETF", "INDEX", "FIAT", "CASH");
 
   private final PortfolioEntryRepository portfolioEntryRepository;
-  private final MarketDataProvider marketDataProvider;
+  private final CurrentAssetPriceResolver currentAssetPriceResolver;
   private final AssetPricePort assetPricePort;
   private final CryptoHistoricalPricePort cryptoHistoricalPricePort;
   private final AssetCatalogQueryPort assetCatalogQueryPort;
@@ -124,7 +124,7 @@ public class PortfolioService
     List<PortfolioHoldingsPerformanceResponse.SeriesPoint> series =
         buildHoldingsSeries(snapshots, accumulator.assetsBySymbol, period);
 
-    BigDecimal currentValue = calculateMarkedValue(accumulator.assetsBySymbol, true);
+    BigDecimal currentValue = calculateMarkedValue(accumulator.assetsBySymbol, snapshots, true);
     addOrReplaceSeriesPoint(series, now(), currentValue);
 
     BigDecimal costBasis =
@@ -321,7 +321,7 @@ public class PortfolioService
     }
 
     BigDecimal currentPrice =
-        resolveCurrentAssetPrice(entry.getAssetSymbol(), entry.getAssetType())
+        resolveCurrentAssetPrice(entry.getAssetSymbol(), entry.getAssetType(), () -> snapshots)
             .or(
                 () ->
                     Optional.ofNullable(
@@ -503,7 +503,10 @@ public class PortfolioService
     }
 
     BigDecimal price =
-        resolveCurrentAssetPrice(command.assetSymbol(), command.assetType())
+        resolveCurrentAssetPrice(
+                command.assetSymbol(),
+                command.assetType(),
+                () -> transactionsOf(entry.getUserId(), command.assetSymbol()))
             .or(() -> Optional.ofNullable(command.pricePerUnit()))
             .or(() -> derivePersistedUnitPrice(entry))
             .orElseThrow(
@@ -586,12 +589,12 @@ public class PortfolioService
     return Optional.ofNullable(entry.getLastTransactionPrice());
   }
 
-  private Optional<BigDecimal> resolveCurrentAssetPrice(String assetSymbol, String assetType) {
+  private Optional<BigDecimal> resolveCurrentAssetPrice(
+      String assetSymbol,
+      String assetType,
+      Supplier<List<PortfolioTransactionSnapshot>> transactions) {
     try {
-      if ("CRYPTO".equalsIgnoreCase(assetType)) {
-        return assetPricePort.getCryptoPriceAmount(assetSymbol).blockOptional();
-      }
-      return marketDataProvider.getLatest(assetSymbol);
+      return currentAssetPriceResolver.currentPrice(assetSymbol, assetType, transactions);
     } catch (RuntimeException ex) {
       log.warn(
           "No se pudo refrescar el precio actual de {} ({}). Se reutilizara el ultimo valor persistido si existe.",
@@ -600,6 +603,17 @@ public class PortfolioService
           ex);
       return Optional.empty();
     }
+  }
+
+  private List<PortfolioTransactionSnapshot> transactionsOf(UUID userId, String assetSymbol) {
+    return ofSymbol(transactionHistoryPort.getTransactionsByUser(userId), assetSymbol);
+  }
+
+  private static List<PortfolioTransactionSnapshot> ofSymbol(
+      List<PortfolioTransactionSnapshot> snapshots, String assetSymbol) {
+    return snapshots.stream()
+        .filter(snapshot -> assetSymbol.equalsIgnoreCase(snapshot.assetSymbol()))
+        .toList();
   }
 
   private List<PortfolioTransactionSnapshot> filterSnapshotsByPortfolioScope(
@@ -755,14 +769,19 @@ public class PortfolioService
   }
 
   private BigDecimal calculateMarkedValue(
-      Map<String, PerformanceAssetState> assetsBySymbol, boolean useCurrentQuotes) {
+      Map<String, PerformanceAssetState> assetsBySymbol,
+      List<PortfolioTransactionSnapshot> snapshots,
+      boolean useCurrentQuotes) {
     BigDecimal total =
         assetsBySymbol.values().stream()
             .map(
                 assetState -> {
                   BigDecimal referencePrice =
                       useCurrentQuotes
-                          ? resolveCurrentAssetPrice(assetState.assetSymbol, assetState.assetType)
+                          ? resolveCurrentAssetPrice(
+                                  assetState.assetSymbol,
+                                  assetState.assetType,
+                                  () -> ofSymbol(snapshots, assetState.assetSymbol))
                               .orElse(assetState.lastKnownPrice)
                           : assetState.lastKnownPrice;
                   return assetState.holdings.multiply(normalizeAmount(referencePrice));
@@ -807,10 +826,10 @@ public class PortfolioService
       addOrReplaceSeriesPoint(
           series,
           snapshot.transactionDate().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
-          calculateMarkedValue(runningAccumulator.assetsBySymbol, false));
+          calculateMarkedValue(runningAccumulator.assetsBySymbol, snapshots, false));
     }
 
-    BigDecimal currentValue = calculateMarkedValue(assetsBySymbol, true);
+    BigDecimal currentValue = calculateMarkedValue(assetsBySymbol, snapshots, true);
     addOrReplaceSeriesPoint(series, now(), currentValue);
     return series;
   }
@@ -917,7 +936,7 @@ public class PortfolioService
 
         BigDecimal price =
             instant.equals(toInclusive)
-                ? resolveCurrentAssetPrice(assetEntry.getKey(), "CRYPTO")
+                ? resolveCurrentAssetPrice(assetEntry.getKey(), "CRYPTO", List::of)
                     .or(
                         () ->
                             resolveHistoricalPriceAtInstant(

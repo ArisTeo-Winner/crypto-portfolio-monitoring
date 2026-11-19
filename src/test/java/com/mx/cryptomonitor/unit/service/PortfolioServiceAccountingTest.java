@@ -8,13 +8,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.Logger;
@@ -24,10 +25,12 @@ import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.CryptoHistoricalPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.FxRateHistoryPort;
+import com.mx.cryptomonitor.marketdata.application.port.out.FxRatePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockSplitPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioTransactionCommand;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioService;
 import com.mx.cryptomonitor.portfolio.domain.exception.InsufficientFundsException;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
@@ -48,7 +51,23 @@ class PortfolioServiceAccountingTest {
   @Mock private FxRateHistoryPort fxRateHistoryPort;
   @Mock private StockSplitPort stockSplitPort;
 
-  @InjectMocks private PortfolioService portfolioService;
+  @Mock private FxRatePort fxRatePort;
+  private PortfolioService portfolioService;
+
+  @BeforeEach
+  void wirePortfolioService() {
+    portfolioService =
+        new PortfolioService(
+            portfolioEntryRepository,
+            new CurrentAssetPriceResolver(
+                assetPricePort, marketDataProvider, fxRatePort, Clock.systemUTC()),
+            assetPricePort,
+            cryptoHistoricalPricePort,
+            assetCatalogQueryPort,
+            transactionHistoryPort,
+            fxRateHistoryPort,
+            stockSplitPort);
+  }
 
   @Test
   void applyTransactionBuyShouldPersistHoldingValuationAndProfitLoss() {

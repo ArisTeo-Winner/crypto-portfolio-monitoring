@@ -23,6 +23,7 @@ import com.mx.cryptomonitor.marketdata.application.port.out.OfficialClosePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.RemoteMarketStatePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockTimeSeriesPort;
+import com.mx.cryptomonitor.marketdata.application.port.out.UnknownSymbolPort;
 import com.mx.cryptomonitor.marketdata.application.service.ClosedMarketQuotePolicy;
 import com.mx.cryptomonitor.marketdata.application.service.StockQuoteOrchestrator;
 import com.mx.cryptomonitor.marketdata.application.service.TradingCalendarService;
@@ -120,6 +121,7 @@ public class MarketDataProviderConfig {
       ObjectProvider<LastKnownQuotePort> lastKnownQuotePort,
       ObjectProvider<ClosedMarketQuotePolicy> closedMarketQuotePolicy,
       ObjectProvider<OfficialClosePort> officialClosePort,
+      ObjectProvider<UnknownSymbolPort> unknownSymbolPort,
       ObjectProvider<MeterRegistry> meterRegistry,
       Clock clock) {
     List<StockQuoteProvider> providers = new ArrayList<>();
@@ -132,6 +134,7 @@ public class MarketDataProviderConfig {
         lastKnownQuotePort.getIfAvailable(),
         closedMarketQuotePolicy.getIfAvailable(),
         officialClosePort.getIfAvailable(),
+        unknownSymbolPort.getIfAvailable(),
         meterRegistry.getIfAvailable(SimpleMeterRegistry::new),
         clock);
   }

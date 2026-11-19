@@ -19,6 +19,7 @@ import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.OfficialClosePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockTimeSeriesPort;
+import com.mx.cryptomonitor.marketdata.application.port.out.UnknownSymbolPort;
 import com.mx.cryptomonitor.marketdata.application.service.ClosedMarketQuotePolicy;
 import com.mx.cryptomonitor.marketdata.application.service.StockQuoteOrchestrator;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.AlphaVantageProperties;
@@ -42,6 +43,7 @@ class MarketDataProviderConfigTest {
   @Mock private ObjectProvider<LastKnownQuotePort> lastKnownQuotePort;
   @Mock private ObjectProvider<ClosedMarketQuotePolicy> closedMarketQuotePolicy;
   @Mock private ObjectProvider<OfficialClosePort> officialClosePort;
+  @Mock private ObjectProvider<UnknownSymbolPort> unknownSymbolPort;
   @Mock private ObjectProvider<MeterRegistry> meterRegistry;
 
   @Test
@@ -128,6 +130,7 @@ class MarketDataProviderConfigTest {
             lastKnownQuotePort,
             closedMarketQuotePolicy,
             officialClosePort,
+            unknownSymbolPort,
             meterRegistry,
             Clock.systemUTC());
 
@@ -150,6 +153,7 @@ class MarketDataProviderConfigTest {
             lastKnownQuotePort,
             closedMarketQuotePolicy,
             officialClosePort,
+            unknownSymbolPort,
             meterRegistry,
             Clock.systemUTC());
 

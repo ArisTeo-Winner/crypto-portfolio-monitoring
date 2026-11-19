@@ -7,18 +7,29 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
+import com.mx.cryptomonitor.marketdata.application.port.out.FxRatePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
+import com.mx.cryptomonitor.portfolio.application.port.out.AssetTransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
+import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver;
 import com.mx.cryptomonitor.portfolio.application.service.PriceUpdateService;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
@@ -29,8 +40,23 @@ class PriceUpdateServiceTest {
   @Mock private MarketDataProvider marketDataProvider;
   @Mock private AssetPricePort assetPricePort;
   @Mock private PortfolioEntryRepository portfolioEntryRepository;
+  @Mock private FxRatePort fxRatePort;
+  @Mock private AssetTransactionHistoryPort assetTransactionHistoryPort;
 
-  @InjectMocks private PriceUpdateService priceUpdateService;
+  private static final Instant NOW = Instant.parse("2026-11-19T04:10:00Z");
+  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+  private PriceUpdateService priceUpdateService;
+
+  @BeforeEach
+  void wirePriceUpdateService() {
+    priceUpdateService =
+        new PriceUpdateService(
+            new CurrentAssetPriceResolver(assetPricePort, marketDataProvider, fxRatePort, clock),
+            assetTransactionHistoryPort,
+            portfolioEntryRepository,
+            clock);
+  }
 
   @Test
   void updatePricesShouldDoNothingWhenThereAreNoTrackedEntries() {
@@ -137,5 +163,137 @@ class PriceUpdateServiceTest {
     ArgumentCaptor<PortfolioEntry> captor = ArgumentCaptor.forClass(PortfolioEntry.class);
     verify(portfolioEntryRepository).save(captor.capture());
     assertThat(captor.getValue().getAssetSymbol()).isEqualTo("ETH");
+  }
+
+  @Test
+  void governmentBondIsValuedByAccrualWithoutCallingTheStockChain() {
+    UUID userId = UUID.randomUUID();
+    PortfolioEntry cetes = bond(userId, "CETES91", LocalDateTime.of(2026, 11, 18, 12, 0));
+    when(portfolioEntryRepository.findAll()).thenReturn(List.of(cetes));
+    // 100 titulos comprados el 2026-08-21 a 9.80 con nominal 10.00 y vencimiento a 100 dias.
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "CETES91"))
+        .thenReturn(
+            List.of(
+                bondBuy(
+                    "CETES91",
+                    OffsetDateTime.of(2026, 8, 21, 0, 0, 0, 0, ZoneOffset.UTC),
+                    LocalDate.of(2026, 11, 29),
+                    "980.00",
+                    "1000.00")));
+    when(portfolioEntryRepository.save(any(PortfolioEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    priceUpdateService.updatePrices();
+
+    verify(marketDataProvider, never()).getLatest(any());
+    ArgumentCaptor<PortfolioEntry> captor = ArgumentCaptor.forClass(PortfolioEntry.class);
+    verify(portfolioEntryRepository).save(captor.capture());
+    // 90 de 100 dias devengados: 9.80 + 0.20 * 0.9 = 9.98 por titulo.
+    assertThat(captor.getValue().getCurrentValue()).isEqualByComparingTo("998.00");
+    assertThat(captor.getValue().getLastUpdated()).isEqualTo(LocalDateTime.of(2026, 11, 19, 4, 10));
+  }
+
+  @Test
+  void governmentBondAlreadyValuedTodayIsSkipped() {
+    PortfolioEntry cetes = bond(UUID.randomUUID(), "CETES91", LocalDateTime.of(2026, 11, 19, 0, 5));
+    when(portfolioEntryRepository.findAll()).thenReturn(List.of(cetes));
+
+    priceUpdateService.updatePrices();
+
+    verify(assetTransactionHistoryPort, never()).getTransactionsByUserAndSymbol(any(), any());
+    verify(portfolioEntryRepository, never()).save(any());
+  }
+
+  @Test
+  void governmentBondWithoutFaceValueKeepsPreviousValueAndSkipsTheStockChain() {
+    UUID userId = UUID.randomUUID();
+    PortfolioEntry bond = bond(userId, "LF270617", null);
+    when(portfolioEntryRepository.findAll()).thenReturn(List.of(bond));
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "LF270617"))
+        .thenReturn(List.of());
+
+    priceUpdateService.updatePrices();
+
+    verify(marketDataProvider, never()).getLatest(any());
+    verify(portfolioEntryRepository, never()).save(any());
+  }
+
+  @Test
+  void usdMxnIsValuedWithTheBanxicoRate() {
+    PortfolioEntry usd =
+        PortfolioEntry.builder()
+            .portfolioEntryId(UUID.randomUUID())
+            .userId(UUID.randomUUID())
+            .assetSymbol("USDMXN")
+            .assetType("FOREX")
+            .totalQuantity(new BigDecimal("1000"))
+            .totalInvested(new BigDecimal("18000.00"))
+            .build();
+    when(portfolioEntryRepository.findAll()).thenReturn(List.of(usd));
+    when(fxRatePort.usdMxnRate()).thenReturn(Optional.of(new BigDecimal("18.6723")));
+    when(portfolioEntryRepository.save(any(PortfolioEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    priceUpdateService.updatePrices();
+
+    verify(marketDataProvider, never()).getLatest(any());
+    ArgumentCaptor<PortfolioEntry> captor = ArgumentCaptor.forClass(PortfolioEntry.class);
+    verify(portfolioEntryRepository).save(captor.capture());
+    assertThat(captor.getValue().getCurrentValue()).isEqualByComparingTo("18672.30");
+  }
+
+  @Test
+  void stockKeepsUsingTheQuoteChain() {
+    PortfolioEntry googl =
+        PortfolioEntry.builder()
+            .portfolioEntryId(UUID.randomUUID())
+            .userId(UUID.randomUUID())
+            .assetSymbol("GOOGL")
+            .assetType("STOCK")
+            .totalQuantity(new BigDecimal("2"))
+            .totalInvested(new BigDecimal("300.00"))
+            .build();
+    when(portfolioEntryRepository.findAll()).thenReturn(List.of(googl));
+    when(marketDataProvider.getLatest("GOOGL")).thenReturn(Optional.of(new BigDecimal("175.50")));
+    when(portfolioEntryRepository.save(any(PortfolioEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    priceUpdateService.updatePrices();
+
+    ArgumentCaptor<PortfolioEntry> captor = ArgumentCaptor.forClass(PortfolioEntry.class);
+    verify(portfolioEntryRepository).save(captor.capture());
+    assertThat(captor.getValue().getCurrentValue()).isEqualByComparingTo("351.00");
+  }
+
+  private static PortfolioEntry bond(UUID userId, String symbol, LocalDateTime lastUpdated) {
+    return PortfolioEntry.builder()
+        .portfolioEntryId(UUID.randomUUID())
+        .userId(userId)
+        .assetSymbol(symbol)
+        .assetType("GOVERNMENT_BOND")
+        .totalQuantity(new BigDecimal("100"))
+        .totalInvested(new BigDecimal("980.00"))
+        .lastUpdated(lastUpdated)
+        .build();
+  }
+
+  private static PortfolioTransactionSnapshot bondBuy(
+      String symbol, OffsetDateTime date, LocalDate maturity, String total, String face) {
+    return new PortfolioTransactionSnapshot(
+        symbol,
+        "GOVERNMENT_BOND",
+        "BUY",
+        null,
+        new BigDecimal("100"),
+        new BigDecimal(total),
+        null,
+        BigDecimal.ZERO,
+        null,
+        date,
+        "MXN",
+        null,
+        maturity,
+        new BigDecimal(face),
+        null);
   }
 }
