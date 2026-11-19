@@ -4,9 +4,11 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import org.springframework.cache.annotation.Cacheable;
 
@@ -47,6 +49,10 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
   private static final String UNKNOWN_SUSPICIOUS_METRIC =
       "marketdata.quote.unknown-symbol.suspicious";
   private static final String UNKNOWN_SYMBOL_SOURCE = "unknown-symbol-cache";
+  // Forma de ticker (AAPL, BRK.B, BF-B, ^GSPC, AMXL.MX, GC=F). Solo estos usan la memoria de
+  // simbolos desconocidos: el endpoint de cotizacion es publico y no debe crear llaves de Redis
+  // con texto arbitrario.
+  private static final Pattern TICKER = Pattern.compile("[A-Z0-9^][A-Z0-9.=-]{0,19}");
   // La cadena solo cotiza listados de EE. UU.; cambia cuando ADR-0016 Fase 2 enrute por mercado.
   private static final Market QUOTE_MARKET = Market.US_EQUITY;
 
@@ -99,20 +105,32 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
   }
 
   @Override
-  @Cacheable(cacheNames = "stockPrices", key = "#symbol.toUpperCase()", unless = "#result == null")
+  @Cacheable(
+      cacheNames = "stockPrices",
+      key = "#symbol.trim().toUpperCase(T(java.util.Locale).ROOT)",
+      unless = "#result == null")
   public Optional<BigDecimal> getLatest(String symbol) {
-    String key = symbol.toUpperCase();
-    if (unknownSymbols != null && unknownSymbols.isUnknown(key)) {
+    // Un solo simbolo canonico para la llave de Redis Y para los proveedores: si se marcara una
+    // forma y se consultara otra, un proveedor que rechace "aapl " podria bloquear "AAPL".
+    String key = canonical(symbol);
+    boolean memoryApplies = unknownSymbols != null && TICKER.matcher(key).matches();
+    if (memoryApplies && unknownSymbols.isUnknown(key)) {
       served("unknown_symbol_cached");
       throw new ExternalProviderInvalidSymbolException(
           UNKNOWN_SYMBOL_SOURCE, "Simbolo marcado como desconocido: " + key);
     }
     try {
-      return latest(symbol);
+      return latest(key);
     } catch (ExternalProviderInvalidSymbolException ex) {
-      rememberUnknown(key, ex);
+      if (memoryApplies) {
+        rememberUnknown(key, ex);
+      }
       throw ex;
     }
+  }
+
+  private static String canonical(String symbol) {
+    return symbol.trim().toUpperCase(Locale.ROOT);
   }
 
   private Optional<BigDecimal> latest(String symbol) {
@@ -121,7 +139,7 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
           .map(ProviderQuote::price);
     }
 
-    String key = symbol.toUpperCase();
+    String key = canonical(symbol);
     Optional<StockQuote> held = quoteStore.findHeld(key);
     if (held.isPresent()) {
       served("held_market_closed");

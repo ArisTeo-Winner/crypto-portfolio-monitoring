@@ -110,6 +110,39 @@ class StockQuoteOrchestratorUnknownSymbolTest {
   }
 
   @Test
+  void theSameCanonicalSymbolIsCheckedMarkedAndSentToProviders() {
+    when(provider.getLatest("NEWCO"))
+        .thenThrow(new AlphaVantageInvalidSymbolException("Invalid API call"));
+
+    assertThatThrownBy(() -> orchestrator.getLatest(" newco "))
+        .isInstanceOf(ExternalProviderInvalidSymbolException.class);
+
+    verify(unknownSymbols).isUnknown("NEWCO");
+    verify(provider).getLatest("NEWCO");
+    verify(unknownSymbols).markUnknown("NEWCO", "alphavantage");
+  }
+
+  @Test
+  void textThatIsNotTickerShapedNeverTouchesTheMemory() {
+    when(provider.getLatest("DROP TABLE;"))
+        .thenThrow(new AlphaVantageInvalidSymbolException("Invalid API call"));
+
+    assertThatThrownBy(() -> orchestrator.getLatest("drop table;"))
+        .isInstanceOf(ExternalProviderInvalidSymbolException.class);
+
+    verifyNoInteractions(unknownSymbols);
+  }
+
+  @Test
+  void tickerShapesWithDotsDashesCaretsAndEqualsUseTheMemory() {
+    for (String ticker : List.of("BRK.B", "BF-B", "^GSPC", "AMXL.MX", "GC=F")) {
+      when(provider.getLatest(ticker)).thenReturn(Optional.of(BigDecimal.ONE));
+      orchestrator.getLatest(ticker);
+      verify(unknownSymbols).isUnknown(ticker);
+    }
+  }
+
+  @Test
   void symbolWithARecentPriceIsNotMarked() {
     when(quoteStore.findLast("GOOGL"))
         .thenReturn(Optional.of(new StockQuote(new BigDecimal("175.50"), NOW, "eodhd", null)));

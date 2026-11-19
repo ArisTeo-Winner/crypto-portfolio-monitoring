@@ -94,7 +94,23 @@ class UnknownSymbolRedisAdapterIT {
     assertThat(adapter.isUnknown("CETES91")).isFalse();
   }
 
+  @Test
+  void marksStopAtTheCapAndTheCounterExpiresWithTheWindow() {
+    UnknownSymbolRedisAdapter adapter =
+        new UnknownSymbolRedisAdapter(redisTemplate, Clock.systemUTC(), Duration.ofHours(24), 2);
+
+    adapter.markUnknown("AAA1", "twelvedata");
+    adapter.markUnknown("AAA2", "twelvedata");
+    adapter.markUnknown("AAA3", "twelvedata");
+
+    assertThat(adapter.isUnknown("AAA1")).isTrue();
+    assertThat(adapter.isUnknown("AAA2")).isTrue();
+    assertThat(adapter.isUnknown("AAA3")).as("pasado el tope no se crean llaves").isFalse();
+    assertThat(redisTemplate.getExpire("marketdata:quote:unknown-count", TimeUnit.SECONDS))
+        .isBetween(Duration.ofHours(24).minusMinutes(1).toSeconds(), 86_400L);
+  }
+
   private UnknownSymbolRedisAdapter adapter(Duration ttl) {
-    return new UnknownSymbolRedisAdapter(redisTemplate, Clock.systemUTC(), ttl);
+    return new UnknownSymbolRedisAdapter(redisTemplate, Clock.systemUTC(), ttl, 1000);
   }
 }

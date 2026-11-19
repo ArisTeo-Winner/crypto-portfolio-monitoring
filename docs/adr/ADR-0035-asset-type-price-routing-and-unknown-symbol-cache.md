@@ -82,6 +82,9 @@ Vive en `marketdata`, dentro de `StockQuoteOrchestrator.getLatest`, para que pro
 - **U4. Métricas:** `marketdata.quote.served{source=unknown_symbol_cached}` cada vez que se responde desde la memoria, y `marketdata.quote.unknown-symbol.recorded` cada vez que se marca un símbolo.
 - **U5. Interruptor:** `marketdata.quote.unknown-symbol.enabled` (por defecto `true`; `false` en `application-test.properties`, igual que las banderas del ADR-0033).
 - **U6. Corrección manual:** borrar la llave de Redis, o esperar las 24 h. No hace falta un endpoint de administración en esta versión.
+- **U8. Un solo símbolo canónico** (revisión de seguridad, 2026-11-19): el símbolo se normaliza una vez (`trim` + `toUpperCase(Locale.ROOT)`) y ese mismo valor es la llave de Redis, la llave de la caché `stockPrices` y lo que se manda a los proveedores. Sin esto, `GET /api/v1/marketdata/stock` (público y sin límite de peticiones) permitía que un proveedor que rechazara una variante (`" aapl "`) bloqueara 24 h el ticker válido para todos.
+- **U9. Solo símbolos con forma de ticker** (`[A-Z0-9^][A-Z0-9.=-]{0,19}`: AAPL, BRK.B, BF-B, ^GSPC, AMXL.MX, GC=F) consultan o crean marcas; un texto arbitrario recorre la cadena como antes pero no crea llaves.
+- **U10. Tope de marcas por ventana** (`marketdata.quote.unknown-symbol.max-per-ttl`, por defecto 1000; contador `marketdata:quote:unknown-count` con el mismo TTL): pasado el tope no se crean llaves nuevas y la consulta se comporta como sin memoria.
 - **U7. Fuera de alcance:** `getHistorical` y la cadena de históricos del portafolio (`CachedMarketPriceHistoryAdapter`), que es otra cadena con su propia caché.
 
 ### Cómo se reparten el trabajo las dos partes
