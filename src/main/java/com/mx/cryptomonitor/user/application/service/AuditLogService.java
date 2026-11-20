@@ -1,42 +1,74 @@
 package com.mx.cryptomonitor.user.application.service;
 
+import java.time.Clock;
 import java.util.UUID;
 
+import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import com.mx.cryptomonitor.shared.event.AuditEntry;
+import com.mx.cryptomonitor.shared.event.AuditTrailEvent;
+import com.mx.cryptomonitor.user.application.port.in.RecordAuditEntryUseCase;
 import com.mx.cryptomonitor.user.application.port.out.AuditLogPersistencePort;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 
+/**
+ * ADR-0039: {@link #log} ya no escribe en la base de datos. Captura el contexto en el hilo de la
+ * petición y publica un {@link AuditTrailEvent}; la escritura la hace un listener asíncrono después
+ * del commit. Así la auditoría no pide una segunda conexión al pool ni registra éxitos de
+ * operaciones que terminaron en rollback.
+ */
 @Service
 @RequiredArgsConstructor
-public class AuditLogService {
+public class AuditLogService implements RecordAuditEntryUseCase {
 
   private static final int MAX_DESCRIPTION_LENGTH = 2048;
   private static final int MAX_USER_AGENT_LENGTH = 2048;
   private static final int MAX_IP_LENGTH = 64;
+  private static final String TRACE_ID_KEY = "traceId";
+  private static final String REQUEST_ID_KEY = "requestId";
 
   private final AuditLogPersistencePort auditLogPersistencePort;
+  private final ApplicationEventPublisher eventPublisher;
+  private final Clock clock;
 
   public void log(AuditEventType eventType, String description, UUID userId) {
-    HttpServletRequest request = resolveCurrentRequest();
-    log(eventType, description, userId, request);
+    log(eventType, description, userId, resolveCurrentRequest());
   }
 
   public void log(
       AuditEventType eventType, String description, UUID userId, HttpServletRequest request) {
-    String ipAddress = extractClientIp(request);
-    String userAgent = request != null ? request.getHeader("User-Agent") : null;
-    auditLogPersistencePort.persist(
-        eventType,
-        truncate(safeDefault(description, "No description"), MAX_DESCRIPTION_LENGTH),
-        userId,
-        truncate(ipAddress, MAX_IP_LENGTH),
-        truncate(userAgent, MAX_USER_AGENT_LENGTH));
+    AuditEntry entry =
+        new AuditEntry(
+            AuditEntry.CURRENT_SCHEMA_VERSION,
+            UUID.randomUUID(),
+            clock.instant(),
+            userId,
+            eventType.name(),
+            eventType.outcome(),
+            truncate(safeDefault(description, "No description"), MAX_DESCRIPTION_LENGTH),
+            truncate(extractClientIp(request), MAX_IP_LENGTH),
+            truncate(
+                request != null ? nullToEmpty(request.getHeader("User-Agent")) : "",
+                MAX_USER_AGENT_LENGTH),
+            MDC.get(TRACE_ID_KEY),
+            MDC.get(REQUEST_ID_KEY));
+
+    eventPublisher.publishEvent(
+        eventType.durable()
+            ? new AuditTrailEvent.Durable(entry)
+            : new AuditTrailEvent.BestEffort(entry));
+  }
+
+  @Override
+  public void record(AuditEntry entry) {
+    auditLogPersistencePort.persist(entry);
   }
 
   public void detachUserFromAuditLogs(UUID userId) {
@@ -53,7 +85,7 @@ public class AuditLogService {
 
   private String extractClientIp(HttpServletRequest request) {
     if (request == null) {
-      return null;
+      return "";
     }
 
     String xForwardedFor = request.getHeader("X-Forwarded-For");
@@ -69,7 +101,11 @@ public class AuditLogService {
       return xRealIp.trim();
     }
 
-    return request.getRemoteAddr();
+    return nullToEmpty(request.getRemoteAddr());
+  }
+
+  private static String nullToEmpty(String value) {
+    return value == null ? "" : value;
   }
 
   private String safeDefault(String value, String defaultValue) {

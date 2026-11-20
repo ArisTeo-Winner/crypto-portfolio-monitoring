@@ -1,12 +1,17 @@
 package com.mx.cryptomonitor.user.infrastructure.outbound.audit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -15,85 +20,84 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
-import com.mx.cryptomonitor.user.domain.model.AuditEventType;
-import com.mx.cryptomonitor.user.domain.model.AuditLog;
-import com.mx.cryptomonitor.user.domain.model.User;
+import com.mx.cryptomonitor.shared.event.AuditEntry;
+import com.mx.cryptomonitor.shared.event.AuditOutcome;
 import com.mx.cryptomonitor.user.domain.repository.AuditLogRepository;
-import com.mx.cryptomonitor.user.domain.repository.UserRepository;
-
-import jakarta.persistence.EntityManager;
 
 @ExtendWith(MockitoExtension.class)
 class AuditLogPersistenceAdapterTest {
 
+  private static final Instant OCCURRED_AT = Instant.parse("2026-11-19T23:45:00Z");
+
+  @Mock private NamedParameterJdbcTemplate jdbcTemplate;
   @Mock private AuditLogRepository auditLogRepository;
-  @Mock private EntityManager entityManager;
-  @Mock private UserRepository userRepository;
 
-  @InjectMocks private AuditLogPersistenceAdapter auditLogPersistenceAdapter;
+  @InjectMocks private AuditLogPersistenceAdapter adapter;
 
   @Test
-  void persistShouldSaveExpectedAuditEntry() {
+  void persistIssuesASingleIdempotentInsertWithTheEventTime() {
+    UUID eventId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
-    User userRef = new User();
-    userRef.setId(userId);
-    when(userRepository.existsById(userId)).thenReturn(true);
-    when(entityManager.getReference(User.class, userId)).thenReturn(userRef);
 
-    auditLogPersistenceAdapter.persist(
-        AuditEventType.AUTH_LOGIN_SUCCESS,
+    adapter.persist(entry(eventId, userId));
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<SqlParameterSource> params = ArgumentCaptor.forClass(SqlParameterSource.class);
+    verify(jdbcTemplate).update(sql.capture(), params.capture());
+    assertThat(sql.getValue()).contains("WHERE NOT EXISTS").contains("FROM users u");
+    MapSqlParameterSource values = (MapSqlParameterSource) params.getValue();
+    assertThat(values.getValue("logId")).isEqualTo(eventId);
+    assertThat(values.getValue("actorId")).isEqualTo(userId);
+    assertThat(values.getValue("eventType")).isEqualTo("AUTH_LOGIN_SUCCESS");
+    assertThat(values.getValue("ipAddress")).isEqualTo("203.0.113.5");
+    assertThat(values.getValue("userAgent")).isEqualTo("JUnit");
+    assertThat(values.getValue("occurredAt")).isEqualTo(OCCURRED_AT.atOffset(ZoneOffset.UTC));
+    assertThat(values.getValue("occurredAt")).isInstanceOf(OffsetDateTime.class);
+  }
+
+  @Test
+  void persistPropagatesFailuresSoTheOutboxCanRetry() {
+    doThrow(new DataAccessResourceFailureException("db down"))
+        .when(jdbcTemplate)
+        .update(anyString(), any(SqlParameterSource.class));
+
+    assertThatThrownBy(() -> adapter.persist(entry(UUID.randomUUID(), null)))
+        .isInstanceOf(DataAccessResourceFailureException.class);
+  }
+
+  @Test
+  void persistNeverUsesTheJpaRepository() {
+    adapter.persist(entry(UUID.randomUUID(), null));
+
+    verifyNoInteractions(auditLogRepository);
+  }
+
+  @Test
+  void detachDelegatesToRepository() {
+    UUID userId = UUID.randomUUID();
+
+    adapter.detachUserFromAuditLogs(userId);
+
+    verify(auditLogRepository).detachUserFromLogs(eq(userId));
+  }
+
+  private static AuditEntry entry(UUID eventId, UUID userId) {
+    return new AuditEntry(
+        1,
+        eventId,
+        OCCURRED_AT,
+        userId,
+        "AUTH_LOGIN_SUCCESS",
+        AuditOutcome.SUCCESS,
         "Authentication succeeded",
-        userId,
         "203.0.113.5",
-        "JUnit");
-
-    ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
-    verify(auditLogRepository).save(captor.capture());
-    AuditLog saved = captor.getValue();
-    assertThat(saved.getEventType()).isEqualTo(AuditEventType.AUTH_LOGIN_SUCCESS);
-    assertThat(saved.getDescription()).isEqualTo("Authentication succeeded");
-    assertThat(saved.getIpAddress()).isEqualTo("203.0.113.5");
-    assertThat(saved.getUserAgent()).isEqualTo("JUnit");
-    assertThat(saved.getEventTimestamp()).isNotNull();
-    assertThat(saved.getUser()).isEqualTo(userRef);
-  }
-
-  @Test
-  void persistShouldNotBreakMainFlowWhenAuditRepositoryFails() {
-    when(auditLogRepository.save(any(AuditLog.class)))
-        .thenThrow(new RuntimeException("db unavailable"));
-
-    assertThatCode(
-            () ->
-                auditLogPersistenceAdapter.persist(
-                    AuditEventType.AUTH_LOGOUT_FAILED, "Logout failed", null, "127.0.0.1", "JUnit"))
-        .doesNotThrowAnyException();
-  }
-
-  @Test
-  void persistShouldNotResolveUserReferenceWhenUserIdIsNull() {
-    auditLogPersistenceAdapter.persist(
-        AuditEventType.AUTH_LOGOUT_SUCCESS, "Logout completed", null, "127.0.0.1", "JUnit");
-
-    verifyNoInteractions(entityManager);
-  }
-
-  @Test
-  void persistShouldSkipUserReferenceWhenUserIsNotCommittedYet() {
-    UUID userId = UUID.randomUUID();
-    when(userRepository.existsById(userId)).thenReturn(false);
-
-    auditLogPersistenceAdapter.persist(
-        AuditEventType.USER_REGISTER_SUCCESS,
-        "Registration completed",
-        userId,
-        "127.0.0.1",
-        "JUnit");
-
-    ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
-    verify(auditLogRepository).save(captor.capture());
-    assertThat(captor.getValue().getUser()).isNull();
-    verifyNoInteractions(entityManager);
+        "JUnit",
+        "trace-1",
+        "req-1");
   }
 }

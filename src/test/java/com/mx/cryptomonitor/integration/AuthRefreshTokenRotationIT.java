@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.integration;
 
+import static com.mx.cryptomonitor.integration.support.AuditTestSupport.awaitAuditWritesDrained;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -7,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Optional;
+import java.util.concurrent.Executor;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -84,6 +87,11 @@ class AuthRefreshTokenRotationIT {
   @Autowired private UserRepository userRepository;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private AuditLogRepository auditLogRepository;
+
+  @Autowired
+  @Qualifier("auditExecutor")
+  private Executor auditExecutor;
+
   @Autowired private SessionRepository sessionRepository;
   @Autowired private RefreshTokenStoreService refreshTokenStoreService;
 
@@ -96,6 +104,7 @@ class AuthRefreshTokenRotationIT {
 
   @BeforeEach
   void setUp() {
+    awaitAuditWritesDrained(auditExecutor);
     auditLogRepository.deleteAllInBatch();
     sessionRepository.deleteAllInBatch();
     userRepository.deleteAllInBatch();

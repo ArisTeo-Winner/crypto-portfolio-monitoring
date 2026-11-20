@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.integration;
 
+import static com.mx.cryptomonitor.integration.support.AuditTestSupport.awaitAuditWritesDrained;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -8,12 +9,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.env.Environment;
@@ -47,6 +50,11 @@ class AuthLoginIntegrationTest {
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private SessionRepository sessionRepository;
   @Autowired private AuditLogRepository auditLogRepository;
+
+  @Autowired
+  @Qualifier("auditExecutor")
+  private Executor auditExecutor;
+
   @MockitoBean private RefreshTokenStoreService refreshTokenStoreService;
 
   @Test
@@ -90,6 +98,7 @@ class AuthLoginIntegrationTest {
     logger.info("spring.datasource.url=" + env.getProperty("spring.datasource.url"));
     logger.info("spring.datasource.username=" + env.getProperty("spring.datasource.username"));
 
+    awaitAuditWritesDrained(auditExecutor);
     auditLogRepository.deleteAllInBatch();
     sessionRepository.deleteAllInBatch(); // si session referencia user o refresh_token
     // transactionRepository.deleteAllInBatch(); // si aplica

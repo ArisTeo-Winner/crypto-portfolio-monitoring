@@ -1,8 +1,10 @@
 package com.mx.cryptomonitor.shared.infrastructure.config;
 
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -49,5 +51,48 @@ public class AsyncConfig {
     executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
     executor.initialize();
     return executor;
+  }
+
+  /**
+   * ADR-0039: executor de la bitácora de auditoría. {@link ThreadPoolExecutor.CallerRunsPolicy}:
+   * bajo saturación la escritura corre en el hilo llamante (contrapresión) en vez de descartarse.
+   * Al apagarse espera las tareas en cola (dentro de los 20 s de {@code
+   * timeout-per-shutdown-phase}) para no perder eventos best-effort en cada despliegue. Copia el
+   * MDC para que los logs del listener conserven traceId/requestId.
+   */
+  @Bean(name = "auditExecutor")
+  public Executor auditExecutor() {
+    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+    executor.setCorePoolSize(2);
+    executor.setMaxPoolSize(4);
+    executor.setQueueCapacity(2000);
+    executor.setThreadNamePrefix("audit-");
+    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+    executor.setTaskDecorator(AsyncConfig::propagateMdc);
+    executor.setWaitForTasksToCompleteOnShutdown(true);
+    executor.setAwaitTerminationSeconds(15);
+    executor.initialize();
+    return executor;
+  }
+
+  static Runnable propagateMdc(Runnable task) {
+    Map<String, String> context = MDC.getCopyOfContextMap();
+    return () -> {
+      Map<String, String> previous = MDC.getCopyOfContextMap();
+      if (context == null) {
+        MDC.clear();
+      } else {
+        MDC.setContextMap(context);
+      }
+      try {
+        task.run();
+      } finally {
+        if (previous == null) {
+          MDC.clear();
+        } else {
+          MDC.setContextMap(previous);
+        }
+      }
+    };
   }
 }
