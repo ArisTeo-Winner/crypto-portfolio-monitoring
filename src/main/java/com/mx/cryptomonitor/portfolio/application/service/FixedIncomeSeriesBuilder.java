@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.domain.engine.FixedIncomeAccrualValuator;
@@ -28,6 +29,14 @@ final class FixedIncomeSeriesBuilder {
 
   static boolean isAccrualValued(AssetType assetType) {
     return assetType == AssetType.GOVERNMENT_BOND;
+  }
+
+  /**
+   * Precio unitario devengado del día de {@code day}, con la misma regla que la serie de las
+   * gráficas (ADR-0035 R2): así la tabla de posiciones y la gráfica muestran el mismo valor.
+   */
+  Optional<BigDecimal> accruedPriceAt(List<PortfolioTransactionSnapshot> snapshots, Instant day) {
+    return build(snapshots, day, day).stream().findFirst().map(PricePoint::price);
   }
 
   List<PricePoint> build(List<PortfolioTransactionSnapshot> snapshots, Instant start, Instant end) {

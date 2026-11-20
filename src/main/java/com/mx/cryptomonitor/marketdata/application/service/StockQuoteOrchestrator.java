@@ -4,9 +4,11 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import org.springframework.cache.annotation.Cacheable;
 
@@ -14,6 +16,7 @@ import com.mx.cryptomonitor.marketdata.application.port.out.LastKnownQuotePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.OfficialClosePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
+import com.mx.cryptomonitor.marketdata.application.port.out.UnknownSymbolPort;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderInvalidSymbolException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderUpstreamException;
@@ -33,12 +36,23 @@ import lombok.extern.slf4j.Slf4j;
  * el mercado cerrado devuelve el cierre retenido sin consultar proveedores, y ante un fallo total
  * devuelve el último precio conocido en lugar de un error. Ambas piezas son opcionales; sin ellas
  * el comportamiento es el de la cadena sola.
+ *
+ * <p>Un símbolo que un proveedor declaró inexistente queda marcado (ADR-0035) y deja de consultarse
+ * mientras dure la marca, incluido el {@code /eod} del ADR-0033.
  */
 @Slf4j
 public class StockQuoteOrchestrator implements MarketDataProvider {
 
   private static final long FAILURE_LOG_WINDOW_MILLIS = 60_000L;
   private static final String SERVED_METRIC = "marketdata.quote.served";
+  private static final String UNKNOWN_RECORDED_METRIC = "marketdata.quote.unknown-symbol.recorded";
+  private static final String UNKNOWN_SUSPICIOUS_METRIC =
+      "marketdata.quote.unknown-symbol.suspicious";
+  private static final String UNKNOWN_SYMBOL_SOURCE = "unknown-symbol-cache";
+  // Forma de ticker (AAPL, BRK.B, BF-B, ^GSPC, AMXL.MX, GC=F). Solo estos usan la memoria de
+  // simbolos desconocidos: el endpoint de cotizacion es publico y no debe crear llaves de Redis
+  // con texto arbitrario.
+  private static final Pattern TICKER = Pattern.compile("[A-Z0-9^][A-Z0-9.=-]{0,19}");
   // La cadena solo cotiza listados de EE. UU.; cambia cuando ADR-0016 Fase 2 enrute por mercado.
   private static final Market QUOTE_MARKET = Market.US_EQUITY;
 
@@ -46,6 +60,7 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
   private final LastKnownQuotePort quoteStore;
   private final ClosedMarketQuotePolicy closedMarketPolicy;
   private final OfficialClosePort officialClose;
+  private final UnknownSymbolPort unknownSymbols;
   private final MeterRegistry meterRegistry;
   private final Clock clock;
   private final Map<String, FailureLogState> failureLogStates = new ConcurrentHashMap<>();
@@ -66,23 +81,65 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
       OfficialClosePort officialClose,
       MeterRegistry meterRegistry,
       Clock clock) {
+    this(providers, quoteStore, closedMarketPolicy, officialClose, null, meterRegistry, clock);
+  }
+
+  /**
+   * @param unknownSymbols marcas de símbolos inexistentes; {@code null} desactiva ADR-0035
+   */
+  public StockQuoteOrchestrator(
+      List<StockQuoteProvider> providers,
+      LastKnownQuotePort quoteStore,
+      ClosedMarketQuotePolicy closedMarketPolicy,
+      OfficialClosePort officialClose,
+      UnknownSymbolPort unknownSymbols,
+      MeterRegistry meterRegistry,
+      Clock clock) {
     this.providers = providers;
     this.quoteStore = quoteStore;
     this.closedMarketPolicy = closedMarketPolicy;
     this.officialClose = officialClose;
+    this.unknownSymbols = unknownSymbols;
     this.meterRegistry = meterRegistry;
     this.clock = clock;
   }
 
   @Override
-  @Cacheable(cacheNames = "stockPrices", key = "#symbol.toUpperCase()", unless = "#result == null")
+  @Cacheable(
+      cacheNames = "stockPrices",
+      key = "#symbol.trim().toUpperCase(T(java.util.Locale).ROOT)",
+      unless = "#result == null")
   public Optional<BigDecimal> getLatest(String symbol) {
+    // Un solo simbolo canonico para la llave de Redis Y para los proveedores: si se marcara una
+    // forma y se consultara otra, un proveedor que rechace "aapl " podria bloquear "AAPL".
+    String key = canonical(symbol);
+    boolean memoryApplies = unknownSymbols != null && TICKER.matcher(key).matches();
+    if (memoryApplies && unknownSymbols.isUnknown(key)) {
+      served("unknown_symbol_cached");
+      throw new ExternalProviderInvalidSymbolException(
+          UNKNOWN_SYMBOL_SOURCE, "Simbolo marcado como desconocido: " + key);
+    }
+    try {
+      return latest(key);
+    } catch (ExternalProviderInvalidSymbolException ex) {
+      if (memoryApplies) {
+        rememberUnknown(key, ex);
+      }
+      throw ex;
+    }
+  }
+
+  private static String canonical(String symbol) {
+    return symbol.trim().toUpperCase(Locale.ROOT);
+  }
+
+  private Optional<BigDecimal> latest(String symbol) {
     if (quoteStore == null) {
       return executeFallback(symbol, provider -> provider.getLatest(symbol), "latest quote")
           .map(ProviderQuote::price);
     }
 
-    String key = symbol.toUpperCase();
+    String key = canonical(symbol);
     Optional<StockQuote> held = quoteStore.findHeld(key);
     if (held.isPresent()) {
       served("held_market_closed");
@@ -170,6 +227,28 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
           served("last_known_fallback");
         });
     return last.map(StockQuote::price);
+  }
+
+  // Solo un "simbolo invalido" explicito marca el simbolo; vacios, 429 y errores temporales no.
+  private void rememberUnknown(String key, ExternalProviderInvalidSymbolException ex) {
+    if (unknownSymbols == null) {
+      return;
+    }
+    if (quoteStore != null && quoteStore.findLast(key).isPresent()) {
+      // Se cotizo con exito hace poco: lo mas probable es que el proveedor se equivoque.
+      log.warn(
+          "Proveedor {} declaro inexistente {}, que tiene precio reciente; no se marca.",
+          ex.getProviderName(),
+          key);
+      meterRegistry.counter(UNKNOWN_SUSPICIOUS_METRIC).increment();
+      return;
+    }
+    unknownSymbols.markUnknown(key, ex.getProviderName());
+    meterRegistry.counter(UNKNOWN_RECORDED_METRIC).increment();
+    log.info(
+        "{} marcado como desconocido (proveedor {}); no se consultara mientras dure la marca.",
+        key,
+        ex.getProviderName());
   }
 
   private void served(String source) {

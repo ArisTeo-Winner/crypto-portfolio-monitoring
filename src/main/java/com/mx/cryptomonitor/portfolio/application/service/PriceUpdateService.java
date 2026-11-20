@@ -1,6 +1,8 @@
 package com.mx.cryptomonitor.portfolio.application.service;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -10,8 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
-import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
+import com.mx.cryptomonitor.portfolio.application.port.out.AssetTransactionHistoryPort;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
 
@@ -23,23 +24,29 @@ import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository
 public class PriceUpdateService {
 
   private final Logger logger = LoggerFactory.getLogger(PriceUpdateService.class);
-  private final MarketDataProvider marketDataProvider;
-  private final AssetPricePort assetPricePort;
+  private final CurrentAssetPriceResolver currentAssetPriceResolver;
+  private final AssetTransactionHistoryPort assetTransactionHistoryPort;
   private final PortfolioEntryRepository portfolioEntryRepository;
+  private final Clock clock;
 
   public PriceUpdateService(
-      MarketDataProvider marketDataProvider,
-      AssetPricePort assetPricePort,
-      PortfolioEntryRepository portfolioEntryRepository) {
-    this.marketDataProvider = marketDataProvider;
-    this.assetPricePort = assetPricePort;
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      PortfolioEntryRepository portfolioEntryRepository,
+      Clock clock) {
+    this.currentAssetPriceResolver = currentAssetPriceResolver;
+    this.assetTransactionHistoryPort = assetTransactionHistoryPort;
     this.portfolioEntryRepository = portfolioEntryRepository;
+    this.clock = clock;
   }
 
   @Scheduled(fixedRate = 300000)
   public void updatePrices() {
 
     for (PortfolioEntry entry : portfolioEntryRepository.findAll()) {
+      if (alreadyValuedToday(entry)) {
+        continue;
+      }
       try {
         Optional<BigDecimal> priceOpt = resolveCurrentAssetPrice(entry);
         if (priceOpt.isPresent()) {
@@ -48,7 +55,7 @@ public class PriceUpdateService {
           BigDecimal totalProfitLoss = currentValue.subtract(entry.getTotalInvested());
           entry.setCurrentValue(currentValue);
           entry.setTotalProfitLoss(totalProfitLoss);
-          entry.setLastUpdated(LocalDateTime.now());
+          entry.setLastUpdated(LocalDateTime.now(clock));
           portfolioEntryRepository.save(entry);
         }
       } catch (RuntimeException ex) {
@@ -61,10 +68,20 @@ public class PriceUpdateService {
     }
   }
 
+  // El devengo de un bono cambia una vez al día (ADR-0035 R4): recalcularlo cada 5 minutos solo
+  // repetiría la lectura de sus operaciones.
+  private boolean alreadyValuedToday(PortfolioEntry entry) {
+    return CurrentAssetPriceResolver.changesOncePerDay(entry.getAssetType())
+        && entry.getLastUpdated() != null
+        && entry.getLastUpdated().toLocalDate().equals(LocalDate.now(clock));
+  }
+
   private Optional<BigDecimal> resolveCurrentAssetPrice(PortfolioEntry entry) {
-    if ("CRYPTO".equalsIgnoreCase(entry.getAssetType())) {
-      return assetPricePort.getCryptoPriceAmount(entry.getAssetSymbol()).blockOptional();
-    }
-    return marketDataProvider.getLatest(entry.getAssetSymbol());
+    return currentAssetPriceResolver.currentPrice(
+        entry.getAssetSymbol(),
+        entry.getAssetType(),
+        () ->
+            assetTransactionHistoryPort.getTransactionsByUserAndSymbol(
+                entry.getUserId(), entry.getAssetSymbol()));
   }
 }
