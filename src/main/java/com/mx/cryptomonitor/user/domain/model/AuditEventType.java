@@ -1,20 +1,44 @@
 package com.mx.cryptomonitor.user.domain.model;
 
+import com.mx.cryptomonitor.shared.event.AuditOutcome;
+
 public enum AuditEventType {
-  USER_REGISTER_SUCCESS,
-  USER_REGISTER_CONFLICT,
-  AUTH_LOGIN_SUCCESS,
-  AUTH_LOGIN_FAILED,
-  AUTH_LOGOUT_SUCCESS,
-  AUTH_LOGOUT_FAILED,
-  TOKEN_REFRESH_SUCCESS,
-  TOKEN_REFRESH_FAILED,
-  REFRESH_TOKEN_REVOKED,
-  REFRESH_TOKEN_REVOKE_FAILED,
-  TRANSACTION_CREATE_SUCCESS,
-  TRANSACTION_CREATE_FAILED,
-  TRANSACTION_UPDATE_SUCCESS,
-  TRANSACTION_UPDATE_FAILED,
-  TRANSACTION_DELETE_SUCCESS,
-  TRANSACTION_DELETE_FAILED
+  USER_REGISTER_SUCCESS(AuditOutcome.SUCCESS, true),
+  USER_REGISTER_CONFLICT(AuditOutcome.FAILURE, false),
+  AUTH_LOGIN_SUCCESS(AuditOutcome.SUCCESS, true),
+  AUTH_LOGIN_FAILED(AuditOutcome.FAILURE, false),
+  AUTH_LOGOUT_SUCCESS(AuditOutcome.SUCCESS, true),
+  AUTH_LOGOUT_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0039: un refresh cada 15 min por sesión es el mayor volumen y poco valor individual.
+  TOKEN_REFRESH_SUCCESS(AuditOutcome.SUCCESS, false),
+  TOKEN_REFRESH_FAILED(AuditOutcome.FAILURE, false),
+  REFRESH_TOKEN_REVOKED(AuditOutcome.SUCCESS, true),
+  REFRESH_TOKEN_REVOKE_FAILED(AuditOutcome.FAILURE, false),
+  TRANSACTION_CREATE_SUCCESS(AuditOutcome.SUCCESS, true),
+  TRANSACTION_CREATE_FAILED(AuditOutcome.FAILURE, false),
+  TRANSACTION_UPDATE_SUCCESS(AuditOutcome.SUCCESS, true),
+  TRANSACTION_UPDATE_FAILED(AuditOutcome.FAILURE, false),
+  TRANSACTION_DELETE_SUCCESS(AuditOutcome.SUCCESS, true),
+  TRANSACTION_DELETE_FAILED(AuditOutcome.FAILURE, false);
+
+  private final AuditOutcome outcome;
+  private final boolean durable;
+
+  AuditEventType(AuditOutcome outcome, boolean durable) {
+    this.outcome = outcome;
+    this.durable = durable;
+  }
+
+  public AuditOutcome outcome() {
+    return outcome;
+  }
+
+  /**
+   * ADR-0039: {@code true} si el evento viaja por el outbox (sin pérdida y solo si el negocio
+   * confirmó). Un fallo nunca es durable: la transacción que lo produjo hace rollback y se llevaría
+   * la publicación con ella.
+   */
+  public boolean durable() {
+    return durable;
+  }
 }
