@@ -81,6 +81,15 @@ public class DividendAccrualService implements DividendAccrualUseCase {
 
     OffsetDateTime operationDate =
         resolveOperationDate(paymentDate, exDividendDate, currency, exchange);
+    String originCountry = DividendOriginCountry.of(currency, exchange);
+    if (originCountry == null) {
+      log.warn(
+          "Dividendo {} ({}, {}) sin pais de origen con tasa configurada: se aplica la retencion"
+              + " de EUA; requiere revision",
+          symbol,
+          currency,
+          exchange);
+    }
     int created = 0;
     for (Map.Entry<UUID, BigDecimal> holder : entitled.entrySet()) {
       UUID userId = holder.getKey();
@@ -91,7 +100,7 @@ public class DividendAccrualService implements DividendAccrualUseCase {
       }
       try {
         DividendTaxBreakdown tax =
-            taxCalculator.foreignCashDividend(holder.getValue(), dividendPerShare);
+            taxCalculator.cashDividend(holder.getValue(), dividendPerShare, originCountry);
         DividendTransactionRequest request =
             new DividendTransactionRequest(
                 symbol,

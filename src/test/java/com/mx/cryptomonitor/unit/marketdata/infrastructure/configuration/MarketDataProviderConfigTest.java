@@ -21,11 +21,13 @@ import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockTimeSeriesPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.UnknownSymbolPort;
 import com.mx.cryptomonitor.marketdata.application.service.ClosedMarketQuotePolicy;
+import com.mx.cryptomonitor.marketdata.application.service.DelistingDetector;
 import com.mx.cryptomonitor.marketdata.application.service.StockQuoteOrchestrator;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.AlphaVantageProperties;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.MarketDataProviderConfig;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.MassiveProperties;
 import com.mx.cryptomonitor.marketdata.infrastructure.configuration.TwelveDataProperties;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.alphavantage.AlphaVantageAdapter;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.massive.MassiveAdapter;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.twelvedata.TwelveDataAdapter;
@@ -44,6 +46,7 @@ class MarketDataProviderConfigTest {
   @Mock private ObjectProvider<ClosedMarketQuotePolicy> closedMarketQuotePolicy;
   @Mock private ObjectProvider<OfficialClosePort> officialClosePort;
   @Mock private ObjectProvider<UnknownSymbolPort> unknownSymbolPort;
+  @Mock private ObjectProvider<DelistingDetector> delistingDetector;
   @Mock private ObjectProvider<MeterRegistry> meterRegistry;
 
   @Test
@@ -53,7 +56,9 @@ class MarketDataProviderConfigTest {
     properties.setBaseUrl("https://api.twelvedata.com");
     properties.setApiKey("demo-key");
 
-    TwelveDataAdapter adapter = config.twelveDataAdapter(WebClient.builder().build(), properties);
+    TwelveDataAdapter adapter =
+        config.twelveDataAdapter(
+            WebClient.builder().build(), properties, QuoteFreshness.disabled());
 
     // Un solo bean implementa ambas interfaces — sin duplicados
     assertThat(adapter).isInstanceOf(StockQuoteProvider.class);
@@ -69,7 +74,8 @@ class MarketDataProviderConfigTest {
     properties.setApiKey("demo-key");
 
     StockQuoteProvider provider =
-        config.alphaVantageStockQuoteProvider(WebClient.builder().build(), properties);
+        config.alphaVantageStockQuoteProvider(
+            WebClient.builder().build(), properties, QuoteFreshness.disabled());
 
     assertThat(provider).isInstanceOf(AlphaVantageAdapter.class);
     assertThat(provider).isNotInstanceOf(StockQuoteOrchestrator.class);
@@ -83,7 +89,8 @@ class MarketDataProviderConfigTest {
     properties.setApiKey("demo-key");
 
     StockQuoteProvider provider =
-        config.massiveStockQuoteProvider(WebClient.builder().build(), properties);
+        config.massiveStockQuoteProvider(
+            WebClient.builder().build(), properties, QuoteFreshness.disabled());
 
     assertThat(provider).isInstanceOf(MassiveAdapter.class);
     assertThat(provider).isNotInstanceOf(StockQuoteOrchestrator.class);
@@ -131,6 +138,7 @@ class MarketDataProviderConfigTest {
             closedMarketQuotePolicy,
             officialClosePort,
             unknownSymbolPort,
+            delistingDetector,
             meterRegistry,
             Clock.systemUTC());
 
@@ -154,6 +162,7 @@ class MarketDataProviderConfigTest {
             closedMarketQuotePolicy,
             officialClosePort,
             unknownSymbolPort,
+            delistingDetector,
             meterRegistry,
             Clock.systemUTC());
 

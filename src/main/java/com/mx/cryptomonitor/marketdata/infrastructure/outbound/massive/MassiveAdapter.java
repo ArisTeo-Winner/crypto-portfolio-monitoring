@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.marketdata.infrastructure.outbound.massive;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -15,18 +16,30 @@ import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderUpstream
 import com.mx.cryptomonitor.marketdata.domain.exception.MassiveInvalidSymbolException;
 import com.mx.cryptomonitor.marketdata.domain.exception.MassiveRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.MassiveServerException;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.Exceptions;
 
-@RequiredArgsConstructor
 @Slf4j
 public class MassiveAdapter implements StockQuoteProvider {
 
   private final WebClient webClient;
   private final String massiveBaseUrl;
   private final String massiveApiKey;
+  private final QuoteFreshness freshness;
+
+  public MassiveAdapter(WebClient webClient, String massiveBaseUrl, String massiveApiKey) {
+    this(webClient, massiveBaseUrl, massiveApiKey, QuoteFreshness.disabled());
+  }
+
+  public MassiveAdapter(
+      WebClient webClient, String massiveBaseUrl, String massiveApiKey, QuoteFreshness freshness) {
+    this.webClient = webClient;
+    this.massiveBaseUrl = massiveBaseUrl;
+    this.massiveApiKey = massiveApiKey;
+    this.freshness = freshness == null ? QuoteFreshness.disabled() : freshness;
+  }
 
   @Override
   public String providerName() {
@@ -44,7 +57,7 @@ public class MassiveAdapter implements StockQuoteProvider {
         .get()
         .uri(url)
         .exchangeToMono(response -> response.bodyToMono(Map.class))
-        .map(this::extractPreviousClose)
+        .map(json -> extractPreviousClose(symbol, json))
         .onErrorMap(
             ex -> !isKnownProviderException(ex),
             ex -> {
@@ -64,7 +77,7 @@ public class MassiveAdapter implements StockQuoteProvider {
     return Optional.empty();
   }
 
-  private Optional<BigDecimal> extractPreviousClose(Map<String, Object> json) {
+  private Optional<BigDecimal> extractPreviousClose(String symbol, Map<String, Object> json) {
     Object status = json.get("status");
     String normalizedStatus = status == null ? "" : String.valueOf(status).trim().toUpperCase();
 
@@ -84,12 +97,32 @@ public class MassiveAdapter implements StockQuoteProvider {
       return Optional.empty();
     }
 
-    Object close = results.get(0).get("c");
+    Map<String, Object> bar = results.get(0);
+    Object close = bar.get("c");
     if (close == null) {
       return Optional.empty();
     }
 
+    Instant barStart = barStart(bar.get("t"));
+    if (freshness.isStale(barStart)) {
+      log.info(
+          "Massive devolvio para {} una barra del {}, mas antigua que {}: se descarta como precio"
+              + " actual (probable ticker dado de baja).",
+          symbol,
+          barStart,
+          freshness.maxAge());
+      return Optional.empty();
+    }
+
     return Optional.of(new BigDecimal(String.valueOf(close)));
+  }
+
+  // "t" es el inicio de la barra en milisegundos epoch.
+  private static Instant barStart(Object t) {
+    if (t instanceof Number number) {
+      return Instant.ofEpochMilli(number.longValue());
+    }
+    return null;
   }
 
   private boolean isKnownProviderException(Throwable ex) {

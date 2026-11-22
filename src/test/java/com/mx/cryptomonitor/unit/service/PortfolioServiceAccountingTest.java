@@ -84,7 +84,8 @@ class PortfolioServiceAccountingTest {
 
     logger.info("List de PortfolioTransactionCommand: {}", command);
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.empty());
     when(assetPricePort.getCryptoPriceAmount("BTC"))
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("90000.00")));
@@ -125,7 +126,8 @@ class PortfolioServiceAccountingTest {
             new BigDecimal("47500.00"),
             new BigDecimal("95000.00"));
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.of(existing));
     when(assetPricePort.getCryptoPriceAmount("BTC"))
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("95000.00")));
@@ -167,7 +169,8 @@ class PortfolioServiceAccountingTest {
             new BigDecimal("47500.00"),
             new BigDecimal("95000.00"));
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.of(existing));
 
     assertThatThrownBy(() -> portfolioService.applyTransaction(userId, command))
@@ -198,7 +201,8 @@ class PortfolioServiceAccountingTest {
             BigDecimal.ZERO,
             BigDecimal.ZERO);
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.of(existing));
     when(assetPricePort.getCryptoPriceAmount("BTC"))
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("95000.00")));
@@ -241,7 +245,8 @@ class PortfolioServiceAccountingTest {
             BigDecimal.ZERO,
             BigDecimal.ZERO);
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.of(existing));
     when(assetPricePort.getCryptoPriceAmount("BTC"))
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("95000.00")));
@@ -284,7 +289,8 @@ class PortfolioServiceAccountingTest {
     BigDecimal totalValue,
     BigDecimal pricePerUnit) {}*/
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "ETH"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "ETH", "USD"))
         .thenReturn(Optional.empty());
     when(assetPricePort.getCryptoPriceAmount("ETH"))
         .thenReturn(reactor.core.publisher.Mono.empty());
@@ -314,7 +320,8 @@ class PortfolioServiceAccountingTest {
             new BigDecimal("22302.0350"),
             null);
 
-    when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
+    when(portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+            userId, "BTC", "USD"))
         .thenReturn(Optional.empty());
 
     when(assetPricePort.getCryptoPriceAmount("BTC"))

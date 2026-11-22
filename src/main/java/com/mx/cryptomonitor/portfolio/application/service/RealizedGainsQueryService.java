@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -70,7 +71,8 @@ public class RealizedGainsQueryService implements RealizedGainsQueryPort {
         tx.assetType(),
         tx.currency(),
         tx.transactionDate().toLocalDate(),
-        realized);
+        realized,
+        tx.mic());
   }
 
   private boolean isBuy(PortfolioTransactionSnapshot tx) {
@@ -81,7 +83,10 @@ public class RealizedGainsQueryService implements RealizedGainsQueryPort {
     return "SELL".equalsIgnoreCase(tx.transactionType());
   }
 
+  // La moneda es parte de la posición (ADR-0032 D2): una venta en dólares no puede consumir un lote
+  // pagado en pesos, porque restaría pesos de dólares.
   private String key(PortfolioTransactionSnapshot tx) {
-    return tx.assetType() + ":" + tx.assetSymbol().toUpperCase();
+    String currency = tx.currency() == null ? "" : tx.currency().trim().toUpperCase(Locale.ROOT);
+    return tx.assetType() + ":" + tx.assetSymbol().toUpperCase(Locale.ROOT) + ":" + currency;
   }
 }

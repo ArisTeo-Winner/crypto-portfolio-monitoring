@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -69,7 +70,7 @@ class PortfolioServiceTest {
             .totalInvested(new BigDecimal("95000.00"))
             .build();
     when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "BTC"))
-        .thenReturn(Optional.of(entry));
+        .thenReturn(List.of(entry));
 
     Optional<PortfolioEntry> result =
         portfolioService.getPortfolioEntryByUserAndSymbol(userId, "BTC");

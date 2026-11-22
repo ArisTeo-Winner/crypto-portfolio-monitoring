@@ -8,6 +8,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
+import com.mx.cryptomonitor.marketdata.application.port.out.ListingQuotePort;
+import com.mx.cryptomonitor.marketdata.application.port.out.ListingQuotePort.ListingQuote;
+import com.mx.cryptomonitor.marketdata.application.port.out.ListingQuotePort.ListingRef;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockTimeSeriesPort;
 import com.mx.cryptomonitor.marketdata.domain.model.StockInterval;
@@ -25,16 +28,38 @@ public class StockDataService {
 
   private final MarketDataProvider marketDataProvider;
   private final Optional<StockTimeSeriesPort> timeSeriesPort;
+  private final Optional<ListingQuotePort> listingQuotePort;
+
+  public StockDataService(
+      MarketDataProvider marketDataProvider, Optional<StockTimeSeriesPort> timeSeriesPort) {
+    this(marketDataProvider, timeSeriesPort, Optional.empty());
+  }
 
   @Autowired
   public StockDataService(
-      MarketDataProvider marketDataProvider, Optional<StockTimeSeriesPort> timeSeriesPort) {
+      MarketDataProvider marketDataProvider,
+      Optional<StockTimeSeriesPort> timeSeriesPort,
+      Optional<ListingQuotePort> listingQuotePort) {
     this.marketDataProvider = marketDataProvider;
     this.timeSeriesPort = timeSeriesPort;
+    this.listingQuotePort = listingQuotePort;
   }
 
   public Optional<BigDecimal> getStockQuote(String symbol) {
     return marketDataProvider.getLatest(symbol);
+  }
+
+  /**
+   * Precio de un listado en una bolsa concreta (ADR-0040 F3), en moneda de liquidación. Sin la
+   * cadena por bolsa configurada, se cotiza en EUA como {@link #getStockQuote(String)}.
+   */
+  public Optional<ListingQuote> getListingQuote(String symbol, String mic) {
+    if (listingQuotePort.isEmpty()) {
+      return marketDataProvider
+          .getLatest(symbol)
+          .map(price -> new ListingQuote(price, "USD", java.time.Instant.now(), "us-chain"));
+    }
+    return listingQuotePort.get().latest(new ListingRef(symbol, mic, null));
   }
 
   public Optional<BigDecimal> getHistoricalStockPrice(String symbol, LocalDate date) {

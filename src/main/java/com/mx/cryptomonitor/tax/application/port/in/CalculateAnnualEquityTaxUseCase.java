@@ -31,5 +31,33 @@ public interface CalculateAnnualEquityTaxUseCase {
       BigDecimal taxableBase,
       BigDecimal lossCarryforward,
       BigDecimal cedularRate,
-      BigDecimal estimatedTax) {}
+      BigDecimal estimatedTax,
+      String custody,
+      boolean requiresReview) {
+
+    /** Compat: sin custodia ni marca de revisión (antes de ADR-0040 F5). */
+    public RegimeTaxLine(
+        String regime,
+        String currency,
+        BigDecimal grossGain,
+        BigDecimal grossLoss,
+        BigDecimal netResult,
+        BigDecimal taxableBase,
+        BigDecimal lossCarryforward,
+        BigDecimal cedularRate,
+        BigDecimal estimatedTax) {
+      this(
+          regime,
+          currency,
+          grossGain,
+          grossLoss,
+          netResult,
+          taxableBase,
+          lossCarryforward,
+          cedularRate,
+          estimatedTax,
+          null,
+          cedularRate == null);
+    }
+  }
 }

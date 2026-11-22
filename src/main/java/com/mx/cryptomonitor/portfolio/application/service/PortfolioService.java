@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,12 +40,18 @@ import com.mx.cryptomonitor.portfolio.domain.exception.InsufficientFundsExceptio
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Proyección de posiciones y desempeño del portafolio.
+ *
+ * <p>Cada posición se calcula en su propia moneda (ADR-0032): MELIN comprada en pesos lleva su
+ * costo, valor y P&L en pesos, y GOOGL comprada en dólares, en dólares. Solo al presentar se
+ * convierte a la moneda del usuario: el costo con el tipo de cambio del día de cada compra y el
+ * valor con el de hoy ({@link CurrencyConverter}).
+ */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class PortfolioService
     implements PortfolioQueryPort,
         PortfolioEntryPort,
@@ -60,20 +68,77 @@ public class PortfolioService
   private final CryptoHistoricalPricePort cryptoHistoricalPricePort;
   private final AssetCatalogQueryPort assetCatalogQueryPort;
   private final TransactionHistoryPort transactionHistoryPort;
-  private final FxRateHistoryPort fxRateHistoryPort;
   private final StockSplitPort stockSplitPort;
+  private final CurrencyConverter currencyConverter;
+
+  public PortfolioService(
+      PortfolioEntryRepository portfolioEntryRepository,
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetPricePort assetPricePort,
+      CryptoHistoricalPricePort cryptoHistoricalPricePort,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      TransactionHistoryPort transactionHistoryPort,
+      FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort) {
+    this(
+        portfolioEntryRepository,
+        currentAssetPriceResolver,
+        assetPricePort,
+        cryptoHistoricalPricePort,
+        assetCatalogQueryPort,
+        transactionHistoryPort,
+        stockSplitPort,
+        new CurrencyConverter(null, fxRateHistoryPort));
+  }
+
+  @Autowired
+  public PortfolioService(
+      PortfolioEntryRepository portfolioEntryRepository,
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetPricePort assetPricePort,
+      CryptoHistoricalPricePort cryptoHistoricalPricePort,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      TransactionHistoryPort transactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      CurrencyConverter currencyConverter) {
+    this.portfolioEntryRepository = portfolioEntryRepository;
+    this.currentAssetPriceResolver = currentAssetPriceResolver;
+    this.assetPricePort = assetPricePort;
+    this.cryptoHistoricalPricePort = cryptoHistoricalPricePort;
+    this.assetCatalogQueryPort = assetCatalogQueryPort;
+    this.transactionHistoryPort = transactionHistoryPort;
+    this.stockSplitPort = stockSplitPort;
+    this.currencyConverter = currencyConverter;
+  }
 
   @Override
   public List<PortfolioEntry> getPortfolioEntriesByUser(UUID userId) {
     return loadPersistedPortfolioEntries(userId);
   }
 
+  /**
+   * Con posiciones del mismo símbolo en dos monedas (NVDA en pesos y en dólares), la de dólares: es
+   * la del listado de EUA, al que se refieren los eventos corporativos.
+   */
   @Override
   public Optional<PortfolioEntry> getPortfolioEntryByUserAndSymbol(
       UUID userId, String assetSymbol) {
-    return portfolioEntryRepository
-        .findByUserIdAndAssetSymbol(userId, assetSymbol.toUpperCase())
-        .map(entry -> sortPortfolioEntries(List.of(entry)).stream().findFirst().orElse(entry));
+    List<PortfolioEntry> entries =
+        portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, assetSymbol.toUpperCase());
+    return entries.stream()
+        .filter(entry -> CurrencyConverter.same(entry.getPositionCurrency(), CurrencyConverter.USD))
+        .findFirst()
+        .or(() -> sortPortfolioEntries(entries).stream().findFirst());
+  }
+
+  @Override
+  public Optional<PortfolioEntry> getPortfolioEntryByUserAndSymbol(
+      UUID userId, String assetSymbol, String currency) {
+    if (currency == null || currency.isBlank()) {
+      return getPortfolioEntryByUserAndSymbol(userId, assetSymbol);
+    }
+    return portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+        userId, assetSymbol.toUpperCase(), CurrencyConverter.normalize(currency));
   }
 
   @Override
@@ -89,8 +154,28 @@ public class PortfolioService
   }
 
   @Override
+  public Optional<UUID> getPortfolioEntryIdByUserAndSymbol(
+      UUID userId, String assetSymbol, String currency) {
+    return getPortfolioEntryByUserAndSymbol(userId, assetSymbol, currency)
+        .map(PortfolioEntry::getPortfolioEntryId);
+  }
+
+  /** Desempeño con los importes en dólares; ver la versión con moneda. */
+  @Override
   public PortfolioHoldingsPerformanceResponse getHoldingsPerformanceByPortfolioId(
       UUID userId, String portfolioId, String period) {
+    return getHoldingsPerformanceByPortfolioId(userId, portfolioId, period, CurrencyConverter.USD);
+  }
+
+  /**
+   * Suma posiciones de varias monedas, así que todo se lleva a {@code baseCurrency} (ADR-0032 D5):
+   * cada operación con el tipo de cambio de su día y el valor actual con el de hoy. Una posición en
+   * la moneda base no se convierte.
+   */
+  @Override
+  public PortfolioHoldingsPerformanceResponse getHoldingsPerformanceByPortfolioId(
+      UUID userId, String portfolioId, String period, String baseCurrency) {
+    String base = CurrencyConverter.normalize(baseCurrency);
     List<PortfolioTransactionSnapshot> snapshots =
         filterSnapshotsByPortfolioScope(
             transactionHistoryPort.getTransactionsByUser(userId), portfolioId);
@@ -110,21 +195,15 @@ public class PortfolioService
         splitsBySymbol = new java.util.HashMap<>();
 
     for (PortfolioTransactionSnapshot snapshot : snapshots) {
-      PerformanceAssetState assetState =
-          accumulator.assetsBySymbol.computeIfAbsent(
-              snapshot.assetSymbol().toUpperCase(),
-              ignored ->
-                  new PerformanceAssetState(
-                      snapshot.assetSymbol().toUpperCase(),
-                      normalizeScopeAssetType(snapshot.assetType())));
-
-      applyPerformanceSnapshot(accumulator, assetState, snapshot, splitsBySymbol);
+      PerformanceAssetState assetState = stateOf(accumulator, snapshot);
+      applyPerformanceSnapshot(accumulator, assetState, snapshot, splitsBySymbol, base);
     }
 
     List<PortfolioHoldingsPerformanceResponse.SeriesPoint> series =
-        buildHoldingsSeries(snapshots, accumulator.assetsBySymbol, period);
+        buildHoldingsSeries(snapshots, accumulator.assetsBySymbol, period, base);
 
-    BigDecimal currentValue = calculateMarkedValue(accumulator.assetsBySymbol, snapshots, true);
+    BigDecimal currentValue =
+        calculateMarkedValue(accumulator.assetsBySymbol, snapshots, true, base);
     addOrReplaceSeriesPoint(series, now(), currentValue);
 
     BigDecimal costBasis =
@@ -225,28 +304,33 @@ public class PortfolioService
       return List.of();
     }
 
-    Map<String, PortfolioEntry> existingBySymbol =
+    // ADR-0032 D2: la posición es símbolo + moneda.
+    Map<String, PortfolioEntry> existingByPosition =
         existingEntries.stream()
             .collect(
                 Collectors.toMap(
-                    entry -> entry.getAssetSymbol().toUpperCase(),
-                    entry -> entry,
-                    (left, right) -> left));
+                    PortfolioService::positionKey, entry -> entry, (left, right) -> left));
 
-    Map<String, List<PortfolioTransactionSnapshot>> transactionsBySymbol =
+    Map<String, List<PortfolioTransactionSnapshot>> transactionsByPosition =
         transactions.stream()
             .collect(
                 Collectors.groupingBy(
-                    snapshot -> snapshot.assetSymbol().toUpperCase(),
-                    LinkedHashMap::new,
-                    Collectors.toList()));
+                    PortfolioService::positionKey, LinkedHashMap::new, Collectors.toList()));
+    // Un dividendo no crea posición: los de un valor del SIC llegan en dólares aunque se compró en
+    // pesos.
+    transactionsByPosition
+        .values()
+        .removeIf(
+            snapshots ->
+                snapshots.stream().allMatch(s -> "DIVIDEND".equalsIgnoreCase(s.transactionType())));
+    adoptMislabeledEntries(existingByPosition, transactionsByPosition.keySet());
 
     List<PortfolioEntry> rebuiltEntries = new ArrayList<>();
     List<PortfolioEntry> entriesToPersist = new ArrayList<>();
 
-    transactionsBySymbol.forEach(
-        (assetSymbol, snapshots) -> {
-          PortfolioEntry existingEntry = existingBySymbol.get(assetSymbol);
+    transactionsByPosition.forEach(
+        (position, snapshots) -> {
+          PortfolioEntry existingEntry = existingByPosition.get(position);
           PortfolioProjectionState originalState = PortfolioProjectionState.from(existingEntry);
           PortfolioEntry rebuiltEntry = rebuildPortfolioEntry(userId, existingEntry, snapshots);
 
@@ -259,14 +343,12 @@ public class PortfolioService
           }
         });
 
-    Map<String, PortfolioEntry> rebuiltBySymbol =
-        rebuiltEntries.stream()
-            .collect(Collectors.toMap(PortfolioEntry::getAssetSymbol, entry -> entry));
+    Set<String> rebuiltPositions =
+        rebuiltEntries.stream().map(PortfolioService::positionKey).collect(Collectors.toSet());
 
     List<PortfolioEntry> staleEntries =
         existingEntries.stream()
-            .filter(
-                existing -> !rebuiltBySymbol.containsKey(existing.getAssetSymbol().toUpperCase()))
+            .filter(existing -> !rebuiltPositions.contains(positionKey(existing)))
             .toList();
 
     if (!staleEntries.isEmpty()) {
@@ -278,6 +360,108 @@ public class PortfolioService
     }
 
     return sortPortfolioEntries(rebuiltEntries);
+  }
+
+  /**
+   * Una fila cuya moneda no tiene operaciones es la misma posición con la moneda equivocada (la
+   * migración de ADR-0032 D2 marcó USD todas las existentes): se reutiliza para no cambiar el ID al
+   * que apuntan sus operaciones. Su listado era el de la otra moneda y se vuelve a sellar.
+   */
+  private static void adoptMislabeledEntries(
+      Map<String, PortfolioEntry> existingByPosition, Set<String> positions) {
+    for (String position : positions) {
+      if (existingByPosition.containsKey(position)) {
+        continue;
+      }
+      String symbolPrefix = position.substring(0, position.lastIndexOf('|') + 1);
+      existingByPosition.keySet().stream()
+          .filter(key -> key.startsWith(symbolPrefix) && !positions.contains(key))
+          .findFirst()
+          .ifPresent(key -> existingByPosition.put(position, existingByPosition.remove(key)));
+    }
+  }
+
+  private static String positionKey(PortfolioTransactionSnapshot snapshot) {
+    return positionKey(snapshot.assetSymbol(), snapshot.currency());
+  }
+
+  private static String positionKey(PortfolioEntry entry) {
+    return positionKey(entry.getAssetSymbol(), entry.getPositionCurrency());
+  }
+
+  private static String positionKey(String symbol, String currency) {
+    return symbol.toUpperCase(Locale.ROOT) + "|" + CurrencyConverter.normalize(currency);
+  }
+
+  /**
+   * Costo de cada posición en {@code targetCurrency} con el tipo de cambio del día de cada
+   * operación (ADR-0032 D5), para presentarla en la moneda del usuario. Solo incluye las posiciones
+   * en otra moneda: las demás ya están en la moneda pedida. Se calcula al vuelo desde el ledger; no
+   * se guarda una segunda copia del costo que pueda desincronizarse.
+   */
+  public Map<UUID, ConvertedCost> costIn(
+      UUID userId, List<PortfolioEntry> entries, String targetCurrency) {
+    String target = CurrencyConverter.normalize(targetCurrency);
+    List<PortfolioEntry> foreign =
+        entries.stream()
+            .filter(e -> e.getPortfolioEntryId() != null)
+            .filter(e -> !CurrencyConverter.same(e.getPositionCurrency(), target))
+            .toList();
+    if (foreign.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, List<PortfolioTransactionSnapshot>> byPosition =
+        transactionHistoryPort.getTransactionsByUser(userId).stream()
+            .collect(
+                Collectors.groupingBy(
+                    PortfolioService::positionKey, LinkedHashMap::new, Collectors.toList()));
+    Map<UUID, ConvertedCost> costs = new java.util.HashMap<>();
+    for (PortfolioEntry entry : foreign) {
+      List<PortfolioTransactionSnapshot> snapshots = byPosition.get(positionKey(entry));
+      if (snapshots == null || snapshots.isEmpty()) {
+        continue;
+      }
+      PortfolioEntry replay = PortfolioEntry.builder().build();
+      replay.setTotalQuantity(BigDecimal.ZERO);
+      replay.setTotalInvested(BigDecimal.ZERO);
+      replay.setAveragePricePerUnit(BigDecimal.ZERO);
+      List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits =
+          SplitFactors.splitsOf(stockSplitPort, entry.getAssetSymbol());
+      AmountConversion toTarget =
+          (amount, snapshot) ->
+              currencyConverter
+                  .atTradeDate(amount, snapshot.currency(), target, tradeDate(snapshot))
+                  .orElse(null);
+      boolean complete = true;
+      for (PortfolioTransactionSnapshot snapshot : snapshots) {
+        complete &= applySnapshot(replay, snapshot, splits, toTarget);
+      }
+      if (complete) {
+        costs.put(
+            entry.getPortfolioEntryId(),
+            new ConvertedCost(
+                replay.getTotalInvested().setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                replay.getAveragePricePerUnit(),
+                replay.getLastTransactionPrice()));
+      }
+    }
+    return costs;
+  }
+
+  /** Costo de una posición convertido a otra moneda con el tipo de cambio de cada operación. */
+  public record ConvertedCost(
+      BigDecimal totalInvested, BigDecimal averagePricePerUnit, BigDecimal lastTransactionPrice) {}
+
+  /** Convierte un importe de una operación; null = no hay tipo de cambio para convertirlo. */
+  @FunctionalInterface
+  private interface AmountConversion {
+    BigDecimal convert(BigDecimal amount, PortfolioTransactionSnapshot snapshot);
+  }
+
+  private static final AmountConversion NATIVE = (amount, snapshot) -> amount;
+
+  private static LocalDate tradeDate(PortfolioTransactionSnapshot snapshot) {
+    return snapshot.transactionDate() == null ? null : snapshot.transactionDate().toLocalDate();
   }
 
   private List<PortfolioEntry> loadPersistedPortfolioEntries(UUID userId) {
@@ -309,6 +493,14 @@ public class PortfolioService
     entry.setUserId(userId);
     entry.setAssetSymbol(snapshots.getFirst().assetSymbol().toUpperCase());
     entry.setAssetType(snapshots.getLast().assetType());
+    String currency = CurrencyConverter.normalize(snapshots.getFirst().currency());
+    if (!CurrencyConverter.same(entry.getPositionCurrency(), currency)) {
+      entry.setPositionCurrency(currency);
+      entry.setShareClassFigi(null);
+      entry.setCompositeFigi(null);
+      entry.setMic(null);
+      entry.setQuoteCurrency(null);
+    }
     entry.setTotalQuantity(BigDecimal.ZERO);
     entry.setTotalInvested(BigDecimal.ZERO);
     entry.setAveragePricePerUnit(BigDecimal.ZERO);
@@ -317,11 +509,17 @@ public class PortfolioService
     List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits =
         SplitFactors.splitsOf(stockSplitPort, snapshots.getFirst().assetSymbol());
     for (PortfolioTransactionSnapshot snapshot : snapshots) {
-      applySnapshot(entry, snapshot, splits);
+      applySnapshot(entry, snapshot, splits, NATIVE);
     }
 
+    String mic = entry.getMic() != null ? entry.getMic() : snapshots.getLast().mic();
     BigDecimal currentPrice =
-        resolveCurrentAssetPrice(entry.getAssetSymbol(), entry.getAssetType(), () -> snapshots)
+        currentPriceIn(
+                entry.getPositionCurrency(),
+                entry.getAssetSymbol(),
+                entry.getAssetType(),
+                mic,
+                () -> snapshots)
             .or(
                 () ->
                     Optional.ofNullable(
@@ -362,6 +560,7 @@ public class PortfolioService
       UUID userId,
       String assetSymbol,
       String assetType,
+      String positionCurrency,
       BigDecimal totalQuantity,
       BigDecimal totalInvested,
       BigDecimal averagePricePerUnit,
@@ -377,6 +576,7 @@ public class PortfolioService
           entry.getUserId(),
           entry.getAssetSymbol(),
           entry.getAssetType(),
+          entry.getPositionCurrency(),
           entry.getTotalQuantity(),
           entry.getTotalInvested(),
           entry.getAveragePricePerUnit(),
@@ -389,6 +589,7 @@ public class PortfolioService
       return sameText(userId, entry.getUserId())
           && sameText(assetSymbol, entry.getAssetSymbol())
           && sameText(assetType, entry.getAssetType())
+          && sameText(positionCurrency, entry.getPositionCurrency())
           && sameAmount(totalQuantity, entry.getTotalQuantity())
           && sameAmount(totalInvested, entry.getTotalInvested())
           && sameAmount(averagePricePerUnit, entry.getAveragePricePerUnit())
@@ -398,24 +599,32 @@ public class PortfolioService
     }
   }
 
-  private void applySnapshot(
+  /**
+   * @param conversion moneda de los importes: {@link #NATIVE} para la posición (ADR-0032 D3), o la
+   *     moneda del usuario con el tipo de cambio del día de la operación para presentarla
+   * @return false si algún importe no se pudo convertir (se toma sin convertir)
+   */
+  private boolean applySnapshot(
       PortfolioEntry entry,
       PortfolioTransactionSnapshot snapshot,
-      List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits) {
-    // Normaliza a base USD el costo y el precio de operaciones MXN con el FX de la fecha de la
-    // operacion (trade-date, ADR-0009), para que totalInvested y el P&L de la entry (que consume
-    // /me/portfolio) no comparen pesos contra un valor en USD.
-    BigDecimal usdMxnRate = resolveRateFor(snapshot);
+      List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits,
+      AmountConversion conversion) {
     // Ajuste por split (ADR-0011): la cantidad de una operacion anterior a un split se multiplica
-    // por
-    // el factor y el precio unitario se divide; totalValue (price*qty) no cambia. Por fecha de la
-    // operacion, no por fecha de registro.
+    // por el factor y el precio unitario se divide; totalValue (price*qty) no cambia. Por fecha de
+    // la operacion, no por fecha de registro.
     BigDecimal splitFactor = SplitFactors.factorFor(splits, snapshot.transactionDate());
     BigDecimal quantity = applySplitToQuantity(snapshot.quantity(), splitFactor);
-    BigDecimal totalValue = toBaseCurrency(snapshot.totalValue(), snapshot.currency(), usdMxnRate);
+    BigDecimal rawTotal = normalizeAmount(snapshot.totalValue());
+    BigDecimal rawPrice = normalizeAmount(snapshot.pricePerUnit());
+    BigDecimal rawFee = normalizeAmount(snapshot.fee());
+    BigDecimal convertedTotal = conversion.convert(rawTotal, snapshot);
+    BigDecimal convertedPrice = conversion.convert(rawPrice, snapshot);
+    BigDecimal convertedFee = conversion.convert(rawFee, snapshot);
+    boolean converted = convertedTotal != null && convertedPrice != null && convertedFee != null;
+    BigDecimal totalValue = convertedTotal != null ? convertedTotal : rawTotal;
+    BigDecimal fee = convertedFee != null ? convertedFee : rawFee;
     BigDecimal unitPrice =
-        applySplitToPrice(
-            toBaseCurrency(snapshot.pricePerUnit(), snapshot.currency(), usdMxnRate), splitFactor);
+        applySplitToPrice(convertedPrice != null ? convertedPrice : rawPrice, splitFactor);
     PortfolioTransactionCommand command =
         new PortfolioTransactionCommand(
             snapshot.assetSymbol().toUpperCase(),
@@ -427,8 +636,9 @@ public class PortfolioService
             unitPrice);
 
     if ("BUY".equalsIgnoreCase(snapshot.transactionType())) {
+      // La comisión es parte de lo pagado (ADR-0032 D3): MELIN costó 31,562.38 + 91.52 MXN.
       BigDecimal newQuantity = entry.getTotalQuantity().add(quantity);
-      BigDecimal newInvested = entry.getTotalInvested().add(totalValue);
+      BigDecimal newInvested = entry.getTotalInvested().add(totalValue).add(fee);
       entry.setTotalQuantity(newQuantity);
       entry.setTotalInvested(newInvested);
       entry.setAveragePricePerUnit(
@@ -458,18 +668,21 @@ public class PortfolioService
     }
 
     entry.setLastTransactionPrice(unitPrice);
+    return converted;
   }
 
   private PortfolioEntry getOrCreatePortfolioEntry(
       UUID userId, PortfolioTransactionCommand command) {
+    String currency = CurrencyConverter.normalize(command.currency());
     return portfolioEntryRepository
-        .findByUserIdAndAssetSymbol(userId, command.assetSymbol())
+        .findByUserIdAndAssetSymbolAndPositionCurrency(userId, command.assetSymbol(), currency)
         .orElseGet(
             () ->
                 PortfolioEntry.builder()
                     .userId(userId)
                     .assetSymbol(command.assetSymbol())
                     .assetType(command.assetType())
+                    .positionCurrency(currency)
                     .totalQuantity(BigDecimal.ZERO)
                     .totalInvested(BigDecimal.ZERO)
                     .averagePricePerUnit(BigDecimal.ZERO)
@@ -503,10 +716,14 @@ public class PortfolioService
     }
 
     BigDecimal price =
-        resolveCurrentAssetPrice(
+        currentPriceIn(
+                entry.getPositionCurrency(),
                 command.assetSymbol(),
                 command.assetType(),
-                () -> transactionsOf(entry.getUserId(), command.assetSymbol()))
+                entry.getMic(),
+                () ->
+                    transactionsOf(
+                        entry.getUserId(), command.assetSymbol(), entry.getPositionCurrency()))
             .or(() -> Optional.ofNullable(command.pricePerUnit()))
             .or(() -> derivePersistedUnitPrice(entry))
             .orElseThrow(
@@ -589,12 +806,13 @@ public class PortfolioService
     return Optional.ofNullable(entry.getLastTransactionPrice());
   }
 
-  private Optional<BigDecimal> resolveCurrentAssetPrice(
+  private Optional<CurrentAssetPriceResolver.QuotedPrice> resolveCurrentAssetPrice(
       String assetSymbol,
       String assetType,
+      String mic,
       Supplier<List<PortfolioTransactionSnapshot>> transactions) {
     try {
-      return currentAssetPriceResolver.currentPrice(assetSymbol, assetType, transactions);
+      return currentAssetPriceResolver.currentQuote(assetSymbol, assetType, mic, transactions);
     } catch (RuntimeException ex) {
       log.warn(
           "No se pudo refrescar el precio actual de {} ({}). Se reutilizara el ultimo valor persistido si existe.",
@@ -605,14 +823,31 @@ public class PortfolioService
     }
   }
 
-  private List<PortfolioTransactionSnapshot> transactionsOf(UUID userId, String assetSymbol) {
-    return ofSymbol(transactionHistoryPort.getTransactionsByUser(userId), assetSymbol);
+  /**
+   * Precio actual en {@code currency} (la de la posición o la base del desempeño), convertido con
+   * el tipo de cambio de hoy si cotiza en otra moneda (ADR-0032 D4). Vacío si no hay precio o no
+   * hay tipo de cambio para convertirlo: nunca se mezcla un precio en otra moneda.
+   */
+  private Optional<BigDecimal> currentPriceIn(
+      String currency,
+      String assetSymbol,
+      String assetType,
+      String mic,
+      Supplier<List<PortfolioTransactionSnapshot>> transactions) {
+    return resolveCurrentAssetPrice(assetSymbol, assetType, mic, transactions)
+        .flatMap(quote -> currencyConverter.atToday(quote.amount(), quote.currency(), currency));
   }
 
-  private static List<PortfolioTransactionSnapshot> ofSymbol(
-      List<PortfolioTransactionSnapshot> snapshots, String assetSymbol) {
+  private List<PortfolioTransactionSnapshot> transactionsOf(
+      UUID userId, String assetSymbol, String currency) {
+    return ofPosition(
+        transactionHistoryPort.getTransactionsByUser(userId), positionKey(assetSymbol, currency));
+  }
+
+  private static List<PortfolioTransactionSnapshot> ofPosition(
+      List<PortfolioTransactionSnapshot> snapshots, String positionKey) {
     return snapshots.stream()
-        .filter(snapshot -> assetSymbol.equalsIgnoreCase(snapshot.assetSymbol()))
+        .filter(snapshot -> positionKey.equals(positionKey(snapshot)))
         .toList();
   }
 
@@ -634,15 +869,6 @@ public class PortfolioService
         .toList();
   }
 
-  // Tasa USD/MXN del dia de la operacion (trade-date, ADR-0009); null para operaciones no-MXN o si
-  // no hay dato disponible (=> toBaseCurrency no convierte, sin regresion).
-  private BigDecimal resolveRateFor(PortfolioTransactionSnapshot snapshot) {
-    if (!"MXN".equalsIgnoreCase(snapshot.currency()) || snapshot.transactionDate() == null) {
-      return null;
-    }
-    return fxRateHistoryPort.usdMxnRateOn(snapshot.transactionDate().toLocalDate()).orElse(null);
-  }
-
   // Factor de split (ADR-0011): producto de los shareMultiplier de los splits del ticker
   // POSTERIORES
   // a la fecha de la operacion. 1 si no aplica. Detecta pre/post por fecha de operacion, no de
@@ -655,16 +881,31 @@ public class PortfolioService
     return SplitFactors.adjustPrice(price, splitFactor, COST_SCALE);
   }
 
-  // Normaliza a la moneda base del portafolio (USD): convierte MXN->USD con la tasa dada (la del
-  // dia
-  // de la operacion, ADR-0009); USD/null quedan igual. Sin tasa => no convierte.
-  private static BigDecimal toBaseCurrency(
-      BigDecimal amount, String currency, BigDecimal usdMxnRate) {
-    BigDecimal value = amount != null ? amount : BigDecimal.ZERO;
-    if (usdMxnRate == null || usdMxnRate.signum() <= 0 || !"MXN".equalsIgnoreCase(currency)) {
-      return value;
+  // Lleva un importe de una operación a la moneda base del desempeño con el tipo de cambio del día
+  // de
+  // la operación (ADR-0032 D5). Sin tipo de cambio para esa fecha se toma sin convertir, como
+  // antes.
+  private BigDecimal toBase(BigDecimal amount, PortfolioTransactionSnapshot snapshot, String base) {
+    BigDecimal value = normalizeAmount(amount);
+    return currencyConverter
+        .atTradeDate(value, snapshot.currency(), base, tradeDate(snapshot))
+        .orElse(value);
+  }
+
+  private PerformanceAssetState stateOf(
+      HoldingsPerformanceAccumulator accumulator, PortfolioTransactionSnapshot snapshot) {
+    PerformanceAssetState state =
+        accumulator.assetsBySymbol.computeIfAbsent(
+            positionKey(snapshot),
+            ignored ->
+                new PerformanceAssetState(
+                    snapshot.assetSymbol().toUpperCase(),
+                    normalizeScopeAssetType(snapshot.assetType()),
+                    CurrencyConverter.normalize(snapshot.currency())));
+    if (snapshot.mic() != null) {
+      state.mic = snapshot.mic();
     }
-    return value.divide(usdMxnRate, COST_SCALE, RoundingMode.HALF_UP);
+    return state;
   }
 
   private void applyPerformanceSnapshot(
@@ -673,7 +914,8 @@ public class PortfolioService
       PortfolioTransactionSnapshot snapshot,
       java.util.Map<
               String, List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData>>
-          splitsBySymbol) {
+          splitsBySymbol,
+      String base) {
     // Ajuste por split (ADR-0011, Fase 1b): lleva la cantidad a terminos post-split por fecha de la
     // operacion; el precio unitario se divide para dejar price*qty invariante. El feed de precios
     // (adjusted=true) ya esta en terminos post-split, por eso solo la cantidad hay que ajustarla.
@@ -682,14 +924,12 @@ public class PortfolioService
             snapshot.assetSymbol(), s -> SplitFactors.splitsOf(stockSplitPort, s));
     BigDecimal splitFactor = SplitFactors.factorFor(splits, snapshot.transactionDate());
     BigDecimal quantity = applySplitToQuantity(normalizeAmount(snapshot.quantity()), splitFactor);
-    BigDecimal rate = resolveRateFor(snapshot);
-    String currency = snapshot.currency();
     BigDecimal rawUnitPrice =
         applySplitToPrice(normalizeAmount(snapshot.pricePerUnit()), splitFactor);
-    BigDecimal unitPrice = toBaseCurrency(rawUnitPrice, currency, rate);
-    BigDecimal fee = toBaseCurrency(normalizeAmount(snapshot.fee()), currency, rate);
+    BigDecimal unitPrice = toBase(rawUnitPrice, snapshot, base);
+    BigDecimal fee = toBase(snapshot.fee(), snapshot, base);
     BigDecimal grossAmount =
-        toBaseCurrency(resolveGrossAmount(snapshot, quantity, rawUnitPrice), currency, rate);
+        toBase(resolveGrossAmount(snapshot, quantity, rawUnitPrice), snapshot, base);
     String transactionType = snapshot.transactionType().trim().toUpperCase();
 
     if ("BUY".equals(transactionType)) {
@@ -733,7 +973,7 @@ public class PortfolioService
     if ("DIVIDEND".equals(transactionType)) {
       // ADR-0014 F4: el income del dividendo entra al Total Return en NETO (bruto - retencion). El
       // bruto es totalValue (grossAmount); la retencion vive en el snapshot (DividendDetail).
-      BigDecimal tax = toBaseCurrency(normalizeAmount(snapshot.taxWithheld()), currency, rate);
+      BigDecimal tax = toBase(snapshot.taxWithheld(), snapshot, base);
       accumulator.dividendIncome =
           accumulator.dividendIncome.add(grossAmount.subtract(tax).max(BigDecimal.ZERO));
       return;
@@ -771,17 +1011,23 @@ public class PortfolioService
   private BigDecimal calculateMarkedValue(
       Map<String, PerformanceAssetState> assetsBySymbol,
       List<PortfolioTransactionSnapshot> snapshots,
-      boolean useCurrentQuotes) {
+      boolean useCurrentQuotes,
+      String base) {
     BigDecimal total =
         assetsBySymbol.values().stream()
             .map(
                 assetState -> {
                   BigDecimal referencePrice =
                       useCurrentQuotes
-                          ? resolveCurrentAssetPrice(
+                          ? currentPriceIn(
+                                  base,
                                   assetState.assetSymbol,
                                   assetState.assetType,
-                                  () -> ofSymbol(snapshots, assetState.assetSymbol))
+                                  assetState.mic,
+                                  () ->
+                                      ofPosition(
+                                          snapshots,
+                                          positionKey(assetState.assetSymbol, assetState.currency)))
                               .orElse(assetState.lastKnownPrice)
                           : assetState.lastKnownPrice;
                   return assetState.holdings.multiply(normalizeAmount(referencePrice));
@@ -794,44 +1040,63 @@ public class PortfolioService
   private List<PortfolioHoldingsPerformanceResponse.SeriesPoint> buildHoldingsSeries(
       List<PortfolioTransactionSnapshot> snapshots,
       Map<String, PerformanceAssetState> assetsBySymbol,
-      String period) {
+      String period,
+      String base) {
     Optional<List<PortfolioHoldingsPerformanceResponse.SeriesPoint>> historicalSeries =
-        buildHistoricalCryptoSeries(snapshots, period);
+        buildHistoricalCryptoSeries(snapshots, period, base);
 
     if (historicalSeries.isPresent()) {
       return historicalSeries.orElseThrow();
     }
 
-    return buildSnapshotSeries(snapshots, assetsBySymbol);
+    return buildSnapshotSeries(snapshots, assetsBySymbol, base);
   }
 
   private List<PortfolioHoldingsPerformanceResponse.SeriesPoint> buildSnapshotSeries(
       List<PortfolioTransactionSnapshot> snapshots,
-      Map<String, PerformanceAssetState> assetsBySymbol) {
+      Map<String, PerformanceAssetState> assetsBySymbol,
+      String base) {
     HoldingsPerformanceAccumulator runningAccumulator = new HoldingsPerformanceAccumulator();
     List<PortfolioHoldingsPerformanceResponse.SeriesPoint> series = new ArrayList<>();
     java.util.Map<String, List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData>>
         splitsBySymbol = new java.util.HashMap<>();
 
     for (PortfolioTransactionSnapshot snapshot : snapshots) {
-      PerformanceAssetState assetState =
-          runningAccumulator.assetsBySymbol.computeIfAbsent(
-              snapshot.assetSymbol().toUpperCase(),
-              ignored ->
-                  new PerformanceAssetState(
-                      snapshot.assetSymbol().toUpperCase(),
-                      normalizeScopeAssetType(snapshot.assetType())));
-
-      applyPerformanceSnapshot(runningAccumulator, assetState, snapshot, splitsBySymbol);
+      PerformanceAssetState assetState = stateOf(runningAccumulator, snapshot);
+      applyPerformanceSnapshot(runningAccumulator, assetState, snapshot, splitsBySymbol, base);
       addOrReplaceSeriesPoint(
           series,
           snapshot.transactionDate().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
-          calculateMarkedValue(runningAccumulator.assetsBySymbol, snapshots, false));
+          calculateMarkedValue(runningAccumulator.assetsBySymbol, snapshots, false, base));
     }
 
-    BigDecimal currentValue = calculateMarkedValue(assetsBySymbol, snapshots, true);
+    BigDecimal currentValue = calculateMarkedValue(assetsBySymbol, snapshots, true, base);
     addOrReplaceSeriesPoint(series, now(), currentValue);
     return series;
+  }
+
+  // La serie histórica de cripto está en dólares; se lleva a la base con el tipo de cambio de hoy,
+  // como hasta ahora (la conversión día por día es ADR-0032 D7).
+  private Optional<List<PortfolioHoldingsPerformanceResponse.SeriesPoint>>
+      buildHistoricalCryptoSeries(
+          List<PortfolioTransactionSnapshot> snapshots, String period, String base) {
+    if (CurrencyConverter.same(base, CurrencyConverter.USD)) {
+      return buildHistoricalCryptoSeries(snapshots, period);
+    }
+    Optional<BigDecimal> rate =
+        currencyConverter.atToday(BigDecimal.ONE, CurrencyConverter.USD, base);
+    if (rate.isEmpty()) {
+      return Optional.empty();
+    }
+    return buildHistoricalCryptoSeries(snapshots, period)
+        .map(
+            points ->
+                points.stream()
+                    .map(
+                        p ->
+                            new PortfolioHoldingsPerformanceResponse.SeriesPoint(
+                                p.time(), scaleCurrency(p.value().multiply(rate.get()))))
+                    .toList());
   }
 
   private Optional<List<PortfolioHoldingsPerformanceResponse.SeriesPoint>>
@@ -936,7 +1201,8 @@ public class PortfolioService
 
         BigDecimal price =
             instant.equals(toInclusive)
-                ? resolveCurrentAssetPrice(assetEntry.getKey(), "CRYPTO", List::of)
+                ? currentPriceIn(
+                        CurrencyConverter.USD, assetEntry.getKey(), "CRYPTO", null, List::of)
                     .or(
                         () ->
                             resolveHistoricalPriceAtInstant(
@@ -1180,15 +1446,18 @@ public class PortfolioService
   private static final class PerformanceAssetState {
     private final String assetSymbol;
     private final String assetType;
+    private final String currency;
+    private String mic;
     private BigDecimal holdings = BigDecimal.ZERO;
     private BigDecimal openCostBasis = BigDecimal.ZERO;
     private BigDecimal totalBoughtQuantity = BigDecimal.ZERO;
     private BigDecimal totalBuyCostBasis = BigDecimal.ZERO;
     private BigDecimal lastKnownPrice = BigDecimal.ZERO;
 
-    private PerformanceAssetState(String assetSymbol, String assetType) {
+    private PerformanceAssetState(String assetSymbol, String assetType, String currency) {
       this.assetSymbol = assetSymbol;
       this.assetType = assetType;
+      this.currency = currency;
     }
   }
 }

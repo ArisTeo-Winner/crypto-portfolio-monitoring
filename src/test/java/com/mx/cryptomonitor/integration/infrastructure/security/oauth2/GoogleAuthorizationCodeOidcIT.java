@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -65,6 +66,9 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Testcontainers
+// El contexto se cierra antes que su contenedor: si queda en caché, al apagar la JVM espera 20 s
+// por cada consulta a una base que ya no existe.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class GoogleAuthorizationCodeOidcIT {
 
   private static final Logger logger = LoggerFactory.getLogger(GoogleAuthorizationCodeOidcIT.class);

@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.portfolio.application.service;
 
 import java.util.List;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
@@ -27,6 +28,34 @@ import lombok.RequiredArgsConstructor;
 public class PortfolioPerformancePresentationService {
 
   private final MoneyPresentationConverter moneyPresentationConverter;
+
+  /**
+   * Desempeño calculado directamente en la moneda del usuario (ADR-0032 D5): el motor convierte
+   * cada operación con el tipo de cambio de su día y el valor con el de hoy, así que aquí ya no se
+   * multiplica por nada; solo se adjunta el envelope. Convertir después un total en dólares con el
+   * tipo de cambio de hoy alteraría el costo de las compras en pesos.
+   *
+   * @param computeIn calcula el desempeño en la moneda dada ({@code USD} o {@code MXN})
+   */
+  public PortfolioHoldingsPerformanceResponse presentComputedIn(
+      Function<String, PortfolioHoldingsPerformanceResponse> computeIn,
+      PresentationCurrency target) {
+    PresentationContext ctx = moneyPresentationConverter.resolve(target);
+    PortfolioHoldingsPerformanceResponse base = computeIn.apply(ctx.currency().name());
+    return new PortfolioHoldingsPerformanceResponse(
+        base.series(),
+        base.isProfit(),
+        base.allTimeProfit(),
+        base.allTimeProfitPercent(),
+        base.costBasis(),
+        base.firstTransactionDate(),
+        moneyPresentationConverter.toEnvelope(ctx),
+        base.dividendIncome(),
+        base.totalReturn(),
+        base.totalReturnPercent(),
+        base.realizedPnl(),
+        base.unrealizedPnl());
+  }
 
   public PortfolioHoldingsPerformanceResponse present(
       PortfolioHoldingsPerformanceResponse base, PresentationCurrency target) {

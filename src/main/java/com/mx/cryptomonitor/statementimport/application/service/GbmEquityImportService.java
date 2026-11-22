@@ -14,6 +14,7 @@ import com.mx.cryptomonitor.statementimport.application.port.in.ImportGbmEquityC
 import com.mx.cryptomonitor.statementimport.application.port.out.GbmEquityConfirmationParserPort;
 import com.mx.cryptomonitor.statementimport.domain.exception.InvalidStatementDocumentException;
 import com.mx.cryptomonitor.statementimport.domain.exception.UnrecognizedBrokerDocumentException;
+import com.mx.cryptomonitor.statementimport.domain.model.GbmIssuer;
 import com.mx.cryptomonitor.statementimport.domain.model.ParsedGbmEquityConfirmationRow;
 import com.mx.cryptomonitor.statementimport.domain.model.UploadedDocument;
 import com.mx.cryptomonitor.transaction.application.dto.request.ImportedBrokerKind;
@@ -63,7 +64,8 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
           document.fileName(), 0, 0, 0, 1, List.of("Sin fecha de operacion en el comprobante GBM"));
     }
 
-    String assetSymbol = row.symbol().toUpperCase(Locale.ROOT);
+    // "MELI N" se registra como MELIN, el ticker de la BMV del comprobante (ADR-0032 D1).
+    String assetSymbol = GbmIssuer.parse(row.symbol()).positionSymbol();
     boolean isBuy = "Compra".equalsIgnoreCase(row.action());
     OffsetDateTime transactionDate =
         row.tradeDate().atStartOfDay(ZoneOffset.UTC).toOffsetDateTime();
@@ -75,7 +77,9 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
         StatementIdempotencyKeys.sha256(
             "gbm-equity-confirmation",
             row.tradeDate().toString(),
-            assetSymbol,
+            // El texto del comprobante, no el símbolo derivado: la llave no cambia si cambia la
+            // regla.
+            row.symbol().toUpperCase(Locale.ROOT),
             row.quantity().toPlainString(),
             row.totalAmount().toPlainString());
 

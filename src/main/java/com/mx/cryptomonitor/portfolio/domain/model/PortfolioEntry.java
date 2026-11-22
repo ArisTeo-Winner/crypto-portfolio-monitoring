@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import jakarta.persistence.Column;
@@ -21,9 +22,14 @@ import lombok.NoArgsConstructor;
 
 @Data
 @Entity
+// ADR-0040 F2: solo escribe las columnas que cambiaron. Sin esto, guardar la posición desde el
+// recálculo de precios pisaría con null la identidad que transaction selló entre la lectura y la
+// escritura.
+@DynamicUpdate
 @Table(
     name = "portfolio_entry",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "asset_symbol"}))
+    uniqueConstraints =
+        @UniqueConstraint(columnNames = {"user_id", "asset_symbol", "position_currency"}))
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -43,6 +49,12 @@ public class PortfolioEntry {
   @Column(name = "asset_type", nullable = false, length = 20)
   private String assetType;
 
+  // ADR-0032 D2: moneda de las operaciones de la posición. Costo, valor y P&L de la fila están en
+  // esta moneda; la conversión a la moneda del usuario se hace al presentar.
+  @Builder.Default
+  @Column(name = "position_currency", nullable = false, length = 3)
+  private String positionCurrency = "USD";
+
   @Column(name = "total_quantity", nullable = false, precision = 18, scale = 8)
   private BigDecimal totalQuantity = BigDecimal.ZERO;
 
@@ -60,6 +72,19 @@ public class PortfolioEntry {
 
   @Column(name = "total_profit_loss", precision = 18, scale = 2)
   private BigDecimal totalProfitLoss;
+
+  // ADR-0040 F2: identidad del listado. La sella transaction según las operaciones de la posición.
+  @Column(name = "share_class_figi", length = 12)
+  private String shareClassFigi;
+
+  @Column(name = "composite_figi", length = 12)
+  private String compositeFigi;
+
+  @Column(name = "mic", length = 4)
+  private String mic;
+
+  @Column(name = "quote_currency", length = 3)
+  private String quoteCurrency;
 
   @UpdateTimestamp
   @Column(name = "last_updated", nullable = false)

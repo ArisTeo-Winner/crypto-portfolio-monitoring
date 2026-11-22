@@ -176,7 +176,8 @@ class PortfolioControllerIntegrationTest {
         .andExpect(jsonPath("$[0].assetSymbol").value("SOL"));
 
     org.assertj.core.api.Assertions.assertThat(
-            portfolioEntryRepository.findByUserIdAndAssetSymbol(testUser.getId(), "SOL"))
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                testUser.getId(), "SOL", "USD"))
         .isPresent();
   }
 
@@ -205,7 +206,8 @@ class PortfolioControllerIntegrationTest {
         .andExpect(jsonPath("$.totalQuantity").value(7.0));
 
     org.assertj.core.api.Assertions.assertThat(
-            portfolioEntryRepository.findByUserIdAndAssetSymbol(testUser.getId(), "SOL"))
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                testUser.getId(), "SOL", "USD"))
         .isPresent();
   }
 
@@ -230,7 +232,8 @@ class PortfolioControllerIntegrationTest {
         .andExpect(status().isNoContent());
 
     org.assertj.core.api.Assertions.assertThat(
-            portfolioEntryRepository.findByUserIdAndAssetSymbol(testUser.getId(), "SOL"))
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                testUser.getId(), "SOL", "USD"))
         .isEmpty();
   }
 

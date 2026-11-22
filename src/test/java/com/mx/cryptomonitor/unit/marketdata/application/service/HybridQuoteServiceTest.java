@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.unit.marketdata.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -23,15 +24,18 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.mx.cryptomonitor.asset.application.port.in.ListingIdentityQueryPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.BmvMarketDataPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.MxnSymbolLookupPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.UsdMxnFxRateProviderPort;
 import com.mx.cryptomonitor.marketdata.application.service.HybridQuoteService;
+import com.mx.cryptomonitor.marketdata.domain.exception.DataBursatilException;
 import com.mx.cryptomonitor.marketdata.domain.model.BmvFxQuote;
 import com.mx.cryptomonitor.marketdata.domain.model.BmvQuote;
 import com.mx.cryptomonitor.marketdata.domain.model.HybridPriceQuote;
 import com.mx.cryptomonitor.marketdata.domain.model.MarketFxSnapshotEntity;
+import com.mx.cryptomonitor.marketdata.domain.model.MarketPriceSnapshotEntity;
 import com.mx.cryptomonitor.marketdata.domain.repository.MarketFxSnapshotRepository;
 import com.mx.cryptomonitor.marketdata.domain.repository.MarketPriceSnapshotRepository;
 
@@ -46,6 +50,7 @@ class HybridQuoteServiceTest {
   @Mock private MarketPriceSnapshotRepository snapshotRepository;
   @Mock private MarketFxSnapshotRepository fxSnapshotRepository;
   @Mock private UsdMxnFxRateProviderPort primaryFxRateProvider;
+  @Mock private ListingIdentityQueryPort listingIdentity;
 
   @InjectMocks private HybridQuoteService hybridQuoteService;
 
@@ -54,7 +59,7 @@ class HybridQuoteServiceTest {
   // -------------------------------------------------------------------------
 
   @Test
-  void getCurrentPriceForMxnUsesDataBursatilAndAppendsAsteriskToSymbol() {
+  void getCurrentPriceForMxnUsesDataBursatilAndFindsAnIssuerWithItsSeriesInTheName() {
     BmvQuote quote =
         new BmvQuote(
             11.25,
@@ -68,16 +73,17 @@ class HybridQuoteServiceTest {
             11.10,
             1125000.0,
             "2026-07-01 14:00:00");
-    when(databursatil.getQuotes(List.of("AMXL*"), "BMV"))
-        .thenReturn(Mono.just(Map.of("AMXL*", quote)));
+    // Antes se pedía AMXB* y DataBursatil respondía 400: la serie B ya va en el nombre.
+    when(databursatil.getQuotes(List.of("AMXB", "AMXB*"), "BMV"))
+        .thenReturn(Mono.just(Map.of("AMXB", quote)));
 
-    HybridPriceQuote result = hybridQuoteService.getCurrentPrice("AMXL", "MXN", "BMV");
+    HybridPriceQuote result = hybridQuoteService.getCurrentPrice("AMXB", "MXN", "BMV");
 
-    assertThat(result.symbol()).isEqualTo("AMXL");
+    assertThat(result.symbol()).isEqualTo("AMXB");
     assertThat(result.currency()).isEqualTo("MXN");
     assertThat(result.provider()).isEqualTo("DATABURSATIL");
     assertThat(result.price()).isEqualByComparingTo("11.25");
-    verify(databursatil).getQuotes(List.of("AMXL*"), "BMV");
+    verify(databursatil).getQuotes(List.of("AMXB", "AMXB*"), "BMV");
     verify(snapshotRepository).save(any());
     verifyNoInteractions(stockQuoteOrchestrator);
   }
@@ -161,7 +167,24 @@ class HybridQuoteServiceTest {
   // -------------------------------------------------------------------------
 
   @Test
-  void refreshAllMxnPortfoliosBatchesInGroupsOfAtMost50() {
+  void getCurrentPriceForASingleSeriesIssuerOrSicStockUsesTheAsteriskForm() {
+    when(databursatil.getQuotes(List.of("WALMEX", "WALMEX*"), "BMV"))
+        .thenReturn(Mono.just(Map.of("WALMEX*", quote(55.29))));
+
+    assertThat(hybridQuoteService.getCurrentPrice("walmex", "MXN", null).price())
+        .isEqualByComparingTo("55.29");
+  }
+
+  @Test
+  void getCurrentPriceForAnUnknownIssuerFails() {
+    when(databursatil.getQuotes(List.of("NOPE", "NOPE*"), "BMV")).thenReturn(Mono.just(Map.of()));
+
+    assertThatThrownBy(() -> hybridQuoteService.getCurrentPrice("NOPE", "MXN", null))
+        .isInstanceOf(DataBursatilException.class);
+  }
+
+  @Test
+  void refreshAllMxnPortfoliosAsksBothSeriesFormsWithinTheFiftyPerRequestLimit() {
     List<String> symbols = IntStream.range(0, 80).mapToObj(i -> "SYM" + i).toList();
     when(mxnSymbolLookupPort.findDistinctMxnSymbols()).thenReturn(symbols);
     when(databursatil.getQuotes(anyList(), eq("BMV"))).thenReturn(Mono.just(Map.of()));
@@ -170,10 +193,68 @@ class HybridQuoteServiceTest {
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<String>> captor = ArgumentCaptor.forClass(List.class);
-    verify(databursatil, times(2)).getQuotes(captor.capture(), eq("BMV"));
-    List<List<String>> batches = captor.getAllValues();
-    assertThat(batches.get(0)).hasSize(50);
-    assertThat(batches.get(1)).hasSize(30);
+    verify(databursatil, times(4)).getQuotes(captor.capture(), eq("BMV"));
+    // 25 emisoras por lote, dos formas cada una: 50, 50, 50 y 10 (5 emisoras).
+    assertThat(captor.getAllValues()).extracting(List::size).containsExactly(50, 50, 50, 10);
+    assertThat(captor.getAllValues().get(0)).startsWith("SYM0", "SYM0*", "SYM1", "SYM1*");
+  }
+
+  @Test
+  void refreshAllMxnPortfoliosUsesTheLocalTickerOfSicStocksAndSavesUnderThePositionSymbol() {
+    List<String> symbols = List.of("BIMBOA", "MELI", "NVDA", "WALMEX*");
+    when(mxnSymbolLookupPort.findDistinctMxnSymbols()).thenReturn(symbols);
+    // ADR-0040: MELI del SIC es MELIN en la BMV (comprobante GBM "MELI N"); NVDA es NVDA*
+    when(listingIdentity.findLocalTickers("MM", symbols))
+        .thenReturn(Map.of("MELI", "MELIN", "NVDA", "NVDA*"));
+    when(databursatil.getQuotes(List.of("BIMBOA", "BIMBOA*", "MELIN", "NVDA*", "WALMEX*"), "BMV"))
+        .thenReturn(
+            Mono.just(
+                Map.of(
+                    "BIMBOA", quote(71.78),
+                    "MELIN", quote(31562.38),
+                    "NVDA*", quote(3350.0),
+                    "WALMEX*", quote(55.29))));
+
+    hybridQuoteService.refreshAllMxnPortfolios();
+
+    ArgumentCaptor<MarketPriceSnapshotEntity> saved =
+        ArgumentCaptor.forClass(MarketPriceSnapshotEntity.class);
+    verify(snapshotRepository, times(4)).save(saved.capture());
+    assertThat(saved.getAllValues())
+        .extracting(MarketPriceSnapshotEntity::getAssetSymbol)
+        .containsExactly("BIMBOA", "MELI", "NVDA", "WALMEX");
+    assertThat(saved.getAllValues().get(1).getPriceClose()).isEqualByComparingTo("31562.38");
+  }
+
+  @Test
+  void getCurrentPriceOfASicStockAsksOnlyForItsLocalTicker() {
+    when(listingIdentity.findLocalTickers("MM", List.of("MELI")))
+        .thenReturn(Map.of("MELI", "MELIN"));
+    when(databursatil.getQuotes(List.of("MELIN"), "BMV"))
+        .thenReturn(Mono.just(Map.of("MELIN", quote(31562.38))));
+
+    HybridPriceQuote result = hybridQuoteService.getCurrentPrice("MELI", "MXN", null);
+
+    assertThat(result.price()).isEqualByComparingTo("31562.38");
+    assertThat(result.symbol()).isEqualTo("MELI");
+  }
+
+  @Test
+  void aRejectedBatchDoesNotStopTheOthers() {
+    List<String> symbols = IntStream.range(0, 30).mapToObj(i -> "SYM" + i).toList();
+    when(mxnSymbolLookupPort.findDistinctMxnSymbols()).thenReturn(symbols);
+    when(databursatil.getQuotes(anyList(), eq("BMV")))
+        .thenThrow(new DataBursatilException("Emisoras y/o series desconocidas"))
+        .thenReturn(Mono.just(Map.of("SYM25", quote(10.0))));
+
+    hybridQuoteService.refreshAllMxnPortfolios();
+
+    verify(databursatil, times(2)).getQuotes(anyList(), eq("BMV"));
+    verify(snapshotRepository).save(any());
+  }
+
+  private static BmvQuote quote(double last) {
+    return new BmvQuote(last, 0, last, 0, 0, 0, 0, 0, 0, 0, "2026-11-20 14:16:00");
   }
 
   @Test

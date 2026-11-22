@@ -80,9 +80,12 @@ public class DividendReconciliationService implements DividendReconciliationUseC
         idempotencyService.forgetByResultTransactionId(dividendTxId);
         removed++;
       } else if (detail.getAmountPerShare() != null) {
-        DividendTaxBreakdown tax =
-            taxCalculator.foreignCashDividend(entitled, detail.getAmountPerShare());
         Transaction tx = detail.getTransaction();
+        DividendTaxBreakdown tax =
+            taxCalculator.cashDividend(
+                entitled,
+                detail.getAmountPerShare(),
+                DividendOriginCountry.of(tx.getCurrency(), tx.getExchange()));
         if (tx.getTotalValue() == null || tx.getTotalValue().compareTo(tax.grossAmount()) != 0) {
           tx.setTotalValue(tax.grossAmount());
           transactionRepository.save(tx);

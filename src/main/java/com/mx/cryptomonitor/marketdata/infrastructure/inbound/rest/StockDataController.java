@@ -19,6 +19,7 @@ import com.mx.cryptomonitor.marketdata.domain.model.StockInterval;
 import com.mx.cryptomonitor.marketdata.domain.model.StockTimeSeries;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import lombok.RequiredArgsConstructor;
 
@@ -43,9 +44,35 @@ public class StockDataController {
   @ApiResponse(responseCode = "404", description = "Sin datos para el symbol")
   @ApiResponse(responseCode = "502", description = "Error en todos los proveedores")
   @GetMapping("/stock")
-  public ResponseEntity<String> getStockPrice(@RequestParam("symbol") String symbol) {
+  public ResponseEntity<String> getStockPrice(
+      @RequestParam("symbol") String symbol,
+      @Parameter(
+              description =
+                  "Bolsa del listado (MIC, ADR-0040 F3), la que trae /assets/search (ADR-0041),"
+                      + " p. ej. XMEX o XLON. Sin ella se cotiza en EUA. El precio sale en moneda de"
+                      + " liquidacion (MXN para la BMV, GBP para Londres) y la moneda viaja en el"
+                      + " header X-Quote-Currency. Una bolsa sin proveedor configurado responde"
+                      + " 404.")
+          @RequestParam(value = "mic", required = false)
+          String mic) {
     if (symbol == null || symbol.trim().isEmpty()) {
       return ResponseEntity.badRequest().body("El simbolo de la accion no debe ser nulo ni vacio.");
+    }
+    if (mic != null && !mic.isBlank()) {
+      if (!mic.trim().matches("[A-Za-z0-9]{4}")) {
+        return ResponseEntity.badRequest().body("El MIC debe tener 4 caracteres, p. ej. XLON.");
+      }
+      return stockDataService
+          .getListingQuote(symbol, mic)
+          .map(
+              quote ->
+                  ResponseEntity.ok()
+                      .header("X-Quote-Currency", quote.currency())
+                      .body(quote.price().toPlainString()))
+          .orElseGet(
+              () ->
+                  ResponseEntity.status(HttpStatus.NOT_FOUND)
+                      .body("No se encontro informacion para el simbolo: " + symbol));
     }
 
     Optional<BigDecimal> priceOpt = stockDataService.getStockQuote(symbol);

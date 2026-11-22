@@ -554,7 +554,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "ETH"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("ETH"), any()))
         .thenReturn(Optional.of(UUID.randomUUID()));
 
     TransactionResponse response =
@@ -563,7 +563,7 @@ class TransactionServiceTest {
     assertThat(response.assetSymbol()).isEqualTo("ETH");
     assertThat(response.totalValue()).isEqualByComparingTo("4000.6250");
     verify(portfolioProjectionSyncPort).reconcileUserPortfolio(userId);
-    verify(portfolioProjectionSyncPort).resolvePortfolioEntryId(userId, "ETH");
+    verify(portfolioProjectionSyncPort).resolvePortfolioEntryId(eq(userId), eq("ETH"), any());
   }
 
   @Test
@@ -678,7 +678,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(inv -> inv.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "NVDA"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("NVDA"), any()))
         .thenReturn(Optional.of(UUID.randomUUID()));
 
     UpdateTransactionRequest withSplit =
@@ -716,7 +716,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(inv -> inv.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "BTC"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("BTC"), any()))
         .thenReturn(Optional.of(UUID.randomUUID()));
 
     UpdateTransactionRequest feeOnly =
@@ -751,7 +751,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(inv -> inv.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "BTC"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("BTC"), any()))
         .thenReturn(Optional.of(UUID.randomUUID()));
 
     UpdateTransactionRequest feeUnchanged =
@@ -871,7 +871,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "BTC"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("BTC"), any()))
         .thenReturn(Optional.of(UUID.randomUUID()));
 
     TransactionResponse response =
@@ -956,7 +956,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(transactionRepository.save(any(Transaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0, Transaction.class));
-    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(userId, "ETH"))
+    when(portfolioProjectionSyncPort.resolvePortfolioEntryId(eq(userId), eq("ETH"), any()))
         .thenReturn(Optional.empty());
 
     TransactionResponse response =

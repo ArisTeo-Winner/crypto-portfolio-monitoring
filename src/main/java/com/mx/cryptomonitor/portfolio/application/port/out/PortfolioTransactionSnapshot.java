@@ -21,7 +21,46 @@ public record PortfolioTransactionSnapshot(
     // null en activos que no son bonos; el valuador de devengo se salta la posicion si quedan null.
     LocalDate maturityDate,
     BigDecimal faceValue,
-    BigDecimal couponRate) {
+    BigDecimal couponRate,
+    // ADR-0040 F5: bolsa del listado (F2) para decidir la jurisdicción fiscal. null si aún no se
+    // identifica o el activo no cotiza en bolsa.
+    String mic) {
+
+  /** Compat: sin bolsa del listado (antes de ADR-0040 F5). */
+  public PortfolioTransactionSnapshot(
+      String assetSymbol,
+      String assetType,
+      String transactionType,
+      String transferType,
+      BigDecimal quantity,
+      BigDecimal totalValue,
+      BigDecimal pricePerUnit,
+      BigDecimal fee,
+      BigDecimal realizedPnl,
+      OffsetDateTime transactionDate,
+      String currency,
+      BigDecimal taxWithheld,
+      LocalDate maturityDate,
+      BigDecimal faceValue,
+      BigDecimal couponRate) {
+    this(
+        assetSymbol,
+        assetType,
+        transactionType,
+        transferType,
+        quantity,
+        totalValue,
+        pricePerUnit,
+        fee,
+        realizedPnl,
+        transactionDate,
+        currency,
+        taxWithheld,
+        maturityDate,
+        faceValue,
+        couponRate,
+        null);
+  }
 
   /** Compat: sin campos de bono (maturityDate/faceValue/couponRate => null). */
   public PortfolioTransactionSnapshot(

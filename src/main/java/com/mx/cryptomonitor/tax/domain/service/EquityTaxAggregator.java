@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.mx.cryptomonitor.tax.domain.model.AnnualRegimeTax;
+import com.mx.cryptomonitor.tax.domain.model.TaxRates;
 import com.mx.cryptomonitor.tax.domain.model.TaxRegime;
 import com.mx.cryptomonitor.tax.domain.model.TaxableSale;
 
@@ -21,6 +22,19 @@ import com.mx.cryptomonitor.tax.domain.model.TaxableSale;
 public class EquityTaxAggregator {
 
   private static final int MONEY_SCALE = 2;
+
+  private final TaxRates rates;
+
+  public EquityTaxAggregator() {
+    this(TaxRates.defaults());
+  }
+
+  /**
+   * @param rates tasa cedular por régimen (ADR-0040 F5); null = las de siempre
+   */
+  public EquityTaxAggregator(TaxRates rates) {
+    this.rates = rates == null ? TaxRates.defaults() : rates;
+  }
 
   public List<AnnualRegimeTax> aggregate(List<TaxableSale> sales, int fiscalYear) {
     Map<TaxRegime, BigDecimal> grossGain = new EnumMap<>(TaxRegime.class);
@@ -46,7 +60,7 @@ public class EquityTaxAggregator {
       BigDecimal taxableBase = net.signum() > 0 ? net : BigDecimal.ZERO.setScale(MONEY_SCALE);
       BigDecimal carryforward =
           net.signum() < 0 ? net.negate() : BigDecimal.ZERO.setScale(MONEY_SCALE);
-      BigDecimal rate = regime.cedularRate().orElse(null);
+      BigDecimal rate = rates.cedularRate(regime).orElse(null);
       BigDecimal estimatedTax = rate == null ? null : money(taxableBase.multiply(rate));
       results.add(
           new AnnualRegimeTax(

@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.asset.domain.model;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 import jakarta.persistence.Column;
@@ -70,6 +71,10 @@ public class AssetCatalogEntity {
   @Builder.Default
   @Column(name = "market_status", length = 20, nullable = false)
   private String marketStatus = "ACTIVE";
+
+  // ADR-0040 F1: fecha de baja segun la referencia de tickers del proveedor; NULL si sigue vigente.
+  @Column(name = "delisted_on")
+  private LocalDate delistedOn;
 
   @Column(name = "market_cap")
   private Long marketCap;

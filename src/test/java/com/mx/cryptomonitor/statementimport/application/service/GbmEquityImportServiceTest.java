@@ -66,7 +66,8 @@ class GbmEquityImportServiceTest {
     ImportedStockTransactionRequest request = captor.getValue();
 
     assertThat(request.brokerKind()).isEqualTo(ImportedBrokerKind.GBM_MX_EQUITY);
-    assertThat(request.assetSymbol()).isEqualTo("FMTY 14");
+    // La clave de pizarra sin espacio, no "FMTY 14" (ADR-0032 D1)
+    assertThat(request.assetSymbol()).isEqualTo("FMTY14");
     assertThat(request.buy()).isTrue();
     assertThat(request.quantity()).isEqualByComparingTo("100");
     assertThat(request.pricePerUnit()).isEqualByComparingTo("15.50");

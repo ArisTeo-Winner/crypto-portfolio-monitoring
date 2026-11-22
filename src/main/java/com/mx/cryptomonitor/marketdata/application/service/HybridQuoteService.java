@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.marketdata.application.service;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import com.mx.cryptomonitor.asset.application.port.in.ListingIdentityQueryPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.BmvMarketDataPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.MxnSymbolLookupPort;
@@ -20,11 +22,13 @@ import com.mx.cryptomonitor.marketdata.application.port.out.UsdMxnFxRateProvider
 import com.mx.cryptomonitor.marketdata.domain.exception.DataBursatilException;
 import com.mx.cryptomonitor.marketdata.domain.model.BmvFxQuote;
 import com.mx.cryptomonitor.marketdata.domain.model.BmvQuote;
+import com.mx.cryptomonitor.marketdata.domain.model.BmvSeries;
 import com.mx.cryptomonitor.marketdata.domain.model.HybridPriceQuote;
 import com.mx.cryptomonitor.marketdata.domain.model.MarketFxSnapshotEntity;
 import com.mx.cryptomonitor.marketdata.domain.model.MarketPriceSnapshotEntity;
 import com.mx.cryptomonitor.marketdata.domain.repository.MarketFxSnapshotRepository;
 import com.mx.cryptomonitor.marketdata.domain.repository.MarketPriceSnapshotRepository;
+import com.mx.cryptomonitor.shared.identity.ListingMarkets;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,7 +46,8 @@ public class HybridQuoteService {
   private static final String BMV_EXCHANGE = "BMV";
   private static final String USD_MXN_TICKER = "USDMXN";
   private static final String PROVIDER = "DATABURSATIL";
-  private static final int BATCH_SIZE = 50;
+  // Cada emisora se pide en sus dos formas (BmvSeries) y DataBursatil acepta 50 por petición.
+  private static final int BATCH_SIZE = 25;
 
   private final BmvMarketDataPort databursatil;
   private final MarketDataProvider stockQuoteOrchestrator;
@@ -50,6 +55,7 @@ public class HybridQuoteService {
   private final MarketPriceSnapshotRepository snapshotRepository;
   private final MarketFxSnapshotRepository fxSnapshotRepository;
   private final UsdMxnFxRateProviderPort primaryFxRateProvider;
+  private final ListingIdentityQueryPort listingIdentity;
 
   @Value("${marketdata.databursatil.refresh.enabled:true}")
   private boolean scheduledRefreshEnabled;
@@ -63,14 +69,16 @@ public class HybridQuoteService {
   }
 
   private HybridPriceQuote getMxnPrice(String symbol, String exchange) {
-    String bmvSymbol = toBmvSymbol(symbol);
     String bolsa = (exchange == null || exchange.isBlank()) ? BMV_EXCHANGE : exchange;
 
-    Map<String, BmvQuote> quotes = databursatil.getQuotes(List.of(bmvSymbol), bolsa).block();
-    BmvQuote quote = quotes == null ? null : quotes.get(bmvSymbol);
-    if (quote == null) {
-      throw new DataBursatilException("DataBursatil no devolvio cotizacion para " + bmvSymbol);
-    }
+    List<String> series = seriesOf(symbol, localTickers(List.of(symbol)));
+    Map<String, BmvQuote> quotes = databursatil.getQuotes(series, bolsa).block();
+    BmvQuote quote =
+        BmvSeries.pick(quotes, series)
+            .orElseThrow(
+                () ->
+                    new DataBursatilException(
+                        "DataBursatil no devolvio cotizacion para " + symbol));
 
     OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
     saveSnapshot(symbol, bolsa, MXN, quote, now);
@@ -135,19 +143,39 @@ public class HybridQuoteService {
       return;
     }
 
+    Map<String, String> localTickers = localTickers(symbols);
     OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
     for (int start = 0; start < symbols.size(); start += BATCH_SIZE) {
       List<String> batch = symbols.subList(start, Math.min(start + BATCH_SIZE, symbols.size()));
-      List<String> bmvBatch = batch.stream().map(this::toBmvSymbol).toList();
+      List<String> series =
+          batch.stream().flatMap(s -> seriesOf(s, localTickers).stream()).toList();
 
-      Map<String, BmvQuote> quotes = databursatil.getQuotes(bmvBatch, BMV_EXCHANGE).block();
-      if (quotes == null) {
+      Map<String, BmvQuote> quotes;
+      try {
+        quotes = databursatil.getQuotes(series, BMV_EXCHANGE).block();
+      } catch (DataBursatilException ex) {
+        // DataBursatil responde 400 si ninguna emisora del lote existe; los demás lotes siguen.
+        log.warn("Lote de cotizaciones MXN rechazado por DataBursatil: {}", ex.getMessage());
         continue;
       }
-      quotes.forEach(
-          (bmvSymbol, quote) ->
-              saveSnapshot(fromBmvSymbol(bmvSymbol), BMV_EXCHANGE, MXN, quote, now));
+      for (String symbol : batch) {
+        BmvSeries.pick(quotes, seriesOf(symbol, localTickers))
+            .ifPresent(
+                quote -> saveSnapshot(BmvSeries.base(symbol), BMV_EXCHANGE, MXN, quote, now));
+      }
     }
+  }
+
+  /**
+   * Ticker de la BMV de los valores del SIC que lo tienen distinto (MELI → MELIN), resuelto por la
+   * identidad de listados (ADR-0040). Los demás se piden en sus dos formas (BmvSeries).
+   */
+  private Map<String, String> localTickers(Collection<String> symbols) {
+    return listingIdentity.findLocalTickers(ListingMarkets.MX, symbols);
+  }
+
+  private static List<String> seriesOf(String symbol, Map<String, String> localTickers) {
+    return BmvSeries.candidates(symbol, localTickers.get(symbol.trim().toUpperCase(Locale.ROOT)));
   }
 
   @Scheduled(cron = "${marketdata.databursatil.refresh.cron:0 */5 9-15 * * MON-FRI}")
@@ -184,14 +212,5 @@ public class HybridQuoteService {
             .quoteTimestamp(timestamp)
             .build();
     snapshotRepository.save(snapshot);
-  }
-
-  private String toBmvSymbol(String symbol) {
-    String upper = symbol.trim().toUpperCase(Locale.ROOT);
-    return upper.endsWith("*") ? upper : upper + "*";
-  }
-
-  private String fromBmvSymbol(String bmvSymbol) {
-    return bmvSymbol.endsWith("*") ? bmvSymbol.substring(0, bmvSymbol.length() - 1) : bmvSymbol;
   }
 }

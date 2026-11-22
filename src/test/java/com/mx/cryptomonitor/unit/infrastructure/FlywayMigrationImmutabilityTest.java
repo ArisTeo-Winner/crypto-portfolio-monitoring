@@ -85,7 +85,11 @@ class FlywayMigrationImmutabilityTest {
           Map.entry("V2026_11_07_01__dividend_sync_job.sql", 3901285697L),
           Map.entry("V2026_11_07_02__dividend_detail_amount_per_share.sql", 3743077776L),
           Map.entry("V2026_11_08_01__dividend_detail_origin.sql", 3862862752L),
-          Map.entry("V2026_11_19_01__modulith_event_publication.sql", 2992227605L));
+          Map.entry("V2026_11_19_01__modulith_event_publication.sql", 2992227605L),
+          Map.entry("V2026_11_20_01__asset_catalog_delisted_on.sql", 3956371310L),
+          Map.entry("V2026_11_20_02__listing_identity.sql", 2030765981L),
+          Map.entry("V2026_11_20_03__market_holiday_2027.sql", 3391144347L),
+          Map.entry("V2026_11_21_01__portfolio_entry_position_currency.sql", 2221964709L));
 
   @Test
   void no_versioned_migration_file_must_be_modified_after_registration() throws IOException {

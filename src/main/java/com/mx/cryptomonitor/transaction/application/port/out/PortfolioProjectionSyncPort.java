@@ -10,4 +10,9 @@ public interface PortfolioProjectionSyncPort {
   void recordUserPortfolioSnapshot(UUID userId);
 
   Optional<UUID> resolvePortfolioEntryId(UUID userId, String assetSymbol);
+
+  /** Posición del símbolo en la moneda de la operación (ADR-0032 D2). */
+  default Optional<UUID> resolvePortfolioEntryId(UUID userId, String assetSymbol, String currency) {
+    return resolvePortfolioEntryId(userId, assetSymbol);
+  }
 }

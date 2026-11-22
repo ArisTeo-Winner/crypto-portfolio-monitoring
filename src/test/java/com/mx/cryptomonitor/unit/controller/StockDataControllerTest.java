@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +21,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.mx.cryptomonitor.marketdata.application.port.out.ListingQuotePort.ListingQuote;
 import com.mx.cryptomonitor.marketdata.application.service.StockDataService;
 import com.mx.cryptomonitor.marketdata.domain.exception.AlphaVantageRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.AlphaVantageServerException;
@@ -55,6 +57,38 @@ class StockDataControllerTest {
         .perform(get("/api/v1/marketdata/stock").param("symbol", "AMZN"))
         .andExpect(status().isOk())
         .andExpect(content().string("233.1400"));
+  }
+
+  @Test
+  void stockPriceWithMicReturnsTheListingPriceInSettlementCurrency() throws Exception {
+    when(stockDataService.getListingQuote("SYNT", "XLON"))
+        .thenReturn(
+            Optional.of(
+                new ListingQuote(
+                    new BigDecimal("1.026"), "GBP", java.time.Instant.now(), "eodhd")));
+
+    mockMvc
+        .perform(get("/api/v1/marketdata/stock").param("symbol", "SYNT").param("mic", "XLON"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Quote-Currency", "GBP"))
+        .andExpect(content().string("1.026"));
+  }
+
+  @Test
+  void stockPriceForAnExchangeWithoutProviderIsNotFoundAndCarriesNoCurrency() throws Exception {
+    when(stockDataService.getListingQuote("BIMBOA", "XMEX")).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(get("/api/v1/marketdata/stock").param("symbol", "BIMBOA").param("mic", "XMEX"))
+        .andExpect(status().isNotFound())
+        .andExpect(header().doesNotExist("X-Quote-Currency"));
+  }
+
+  @Test
+  void stockPriceRejectsAMalformedMic() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/marketdata/stock").param("symbol", "SYNT").param("mic", "LSE!!"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -133,7 +167,7 @@ class StockDataControllerTest {
   void getStockPriceShouldReturnBadRequestWhenSymbolIsNull() {
     StockDataController controller = new StockDataController(stockDataService);
 
-    var response = controller.getStockPrice(null);
+    var response = controller.getStockPrice(null, null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(response.getBody()).isEqualTo("El simbolo de la accion no debe ser nulo ni vacio.");

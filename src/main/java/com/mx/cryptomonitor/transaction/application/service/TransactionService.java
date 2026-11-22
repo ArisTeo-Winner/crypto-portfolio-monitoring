@@ -43,9 +43,10 @@ import com.mx.cryptomonitor.transaction.application.port.out.TransactionRegistra
 import com.mx.cryptomonitor.transaction.domain.exception.ImportedTransactionNotEditableException;
 import com.mx.cryptomonitor.transaction.domain.exception.InvalidTransactionException;
 import com.mx.cryptomonitor.transaction.domain.exception.TransactionNotFoundException;
+import com.mx.cryptomonitor.transaction.domain.friction.BrokerTicket;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionBreakdown;
+import com.mx.cryptomonitor.transaction.domain.friction.FrictionCalculator;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionSide;
-import com.mx.cryptomonitor.transaction.domain.friction.GbmFrictionCalculator;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.DividendDetail;
 import com.mx.cryptomonitor.transaction.domain.model.DividendOrigin;
@@ -91,7 +92,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   private final TransactionRealizedPnlService transactionRealizedPnlService;
   private final DividendDetailRepository dividendDetailRepository;
   private final AssetCatalogQueryPort assetCatalogQueryPort;
-  private final GbmFrictionCalculator frictionCalculator;
+  private final FrictionCalculator frictionCalculator;
   private final AssetCatalogRefreshPort assetCatalogRefreshPort;
   private final ApplicationEventPublisher eventPublisher;
   private final DividendReconciliationUseCase dividendReconciliationUseCase;
@@ -162,7 +163,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     if (commission == null && iva == null && otherFees == null) {
       return null;
     }
-    return frictionCalculator.manual(side, quantity, unitPrice, commission, iva, otherFees, null);
+    return frictionCalculator.calculate(
+        BrokerTicket.manual(side, quantity, unitPrice, commission, iva, otherFees, null));
   }
 
   private void applyManualFriction(
@@ -203,14 +205,15 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     FrictionSide side = frictionSideFor(transactionType);
     if (hasSplit && side != null) {
       transaction.applyFriction(
-          frictionCalculator.manual(
-              side,
-              request.quantity(),
-              transaction.getPricePerUnit(),
-              request.brokerCommission(),
-              request.brokerIva(),
-              request.otherFees(),
-              null));
+          frictionCalculator.calculate(
+              BrokerTicket.manual(
+                  side,
+                  request.quantity(),
+                  transaction.getPricePerUnit(),
+                  request.brokerCommission(),
+                  request.brokerIva(),
+                  request.otherFees(),
+                  null)));
       return;
     }
     BigDecimal newFee = normalizedFee(request.fee());
@@ -274,16 +277,18 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     FrictionSide side = request.buy() ? FrictionSide.BUY : FrictionSide.SELL;
     FrictionBreakdown breakdown =
         switch (request.brokerKind()) {
-          case GBM_MX_EQUITY -> frictionCalculator.mexicanEquity(
-              side, request.quantity(), request.pricePerUnit(), request.netAmount());
-          case DRIVEWEALTH -> frictionCalculator.driveWealth(
-              side,
-              request.quantity(),
-              request.principalAmount(),
-              request.commission(),
-              request.transactionFee(),
-              request.otherFees(),
-              request.netAmount());
+          case GBM_MX_EQUITY -> frictionCalculator.calculate(
+              BrokerTicket.gbmMexicanEquity(
+                  side, request.quantity(), request.pricePerUnit(), request.netAmount()));
+          case DRIVEWEALTH -> frictionCalculator.calculate(
+              BrokerTicket.driveWealth(
+                  side,
+                  request.quantity(),
+                  request.principalAmount(),
+                  request.commission(),
+                  request.transactionFee(),
+                  request.otherFees(),
+                  request.netAmount()));
         };
 
     String assetName =
@@ -510,7 +515,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             transactionRealizedPnlService.rebuildUserRealizedPnl(userId);
             portfolioProjectionSyncPort.recordUserPortfolioSnapshot(userId);
             portfolioProjectionSyncPort
-                .resolvePortfolioEntryId(userId, saved.getAssetSymbol())
+                .resolvePortfolioEntryId(userId, saved.getAssetSymbol(), saved.getCurrency())
                 .ifPresent(saved::setPortfolioEntryId);
 
             TransactionResponse response =
@@ -1004,7 +1009,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     if ("TRANSFER".equalsIgnoreCase(transaction.getTransactionType())) {
       return transaction.getAssetSymbol();
     }
-    String currency = transaction.getCurrency();
+    String currency = transaction.pricingCurrency();
     return (currency != null && !currency.isBlank()) ? currency : "USD";
   }
 

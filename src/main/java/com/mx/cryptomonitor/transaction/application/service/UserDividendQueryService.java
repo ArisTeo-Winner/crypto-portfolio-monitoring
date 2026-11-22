@@ -75,7 +75,7 @@ public class UserDividendQueryService implements GetUserDividendsUseCase {
         tax,
         gross.subtract(tax),
         detail.getDividendType() == null ? null : detail.getDividendType().name(),
-        tx.getCurrency());
+        tx.pricingCurrency());
   }
 
   private static BigDecimal orZero(BigDecimal value) {

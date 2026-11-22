@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import com.mx.cryptomonitor.statementimport.application.dto.response.StatementImportResult;
 import com.mx.cryptomonitor.statementimport.application.port.in.ImportGbmStatementUseCase;
 import com.mx.cryptomonitor.statementimport.application.port.out.GbmStatementParserPort;
+import com.mx.cryptomonitor.statementimport.domain.model.GbmIssuer;
 import com.mx.cryptomonitor.statementimport.domain.model.GbmStatementParseResult;
 import com.mx.cryptomonitor.statementimport.domain.model.ParsedStatementRow;
 import com.mx.cryptomonitor.statementimport.domain.model.UploadedDocument;
@@ -154,7 +155,7 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
     String idempotencyKey =
         StatementIdempotencyKeys.sha256(
             "gbm-statement-movement", contractNumber, String.valueOf(row.folio()));
-    String assetSymbol = truncateSymbol(row.emisora());
+    String assetSymbol = truncateSymbol(GbmIssuer.parse(row.emisora()).positionSymbol());
 
     if (row.kind() == ParsedStatementRow.RowKind.EQUITY_BUY) {
       BuyTransactionRequest request =

@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,7 +15,11 @@ public interface PortfolioEntryRepository extends JpaRepository<PortfolioEntry, 
 
   List<PortfolioEntry> findByUserId(UUID userId);
 
-  Optional<PortfolioEntry> findByUserIdAndAssetSymbol(UUID userId, String assetSymbol);
+  /** Una por moneda (ADR-0032 D2): NVDA en pesos y NVDA en dólares son dos posiciones. */
+  List<PortfolioEntry> findByUserIdAndAssetSymbol(UUID userId, String assetSymbol);
+
+  Optional<PortfolioEntry> findByUserIdAndAssetSymbolAndPositionCurrency(
+      UUID userId, String assetSymbol, String positionCurrency);
 
   // Nuevo mÃ©todo para obtener sÃ­mbolos de activos Ãºnicos
   @Query("SELECT DISTINCT p.assetSymbol FROM PortfolioEntry p")
@@ -26,4 +31,16 @@ public interface PortfolioEntryRepository extends JpaRepository<PortfolioEntry, 
   // Nuevo mÃ©todo para obtener entradas por sÃ­mbolo de activo
   @Query("SELECT p FROM PortfolioEntry p WHERE p.assetSymbol = :symbol")
   List<PortfolioEntry> findByAssetSymbol(@Param("symbol") String symbol);
+
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE PortfolioEntry p SET p.shareClassFigi = :shareClassFigi,"
+          + " p.compositeFigi = :compositeFigi, p.mic = :mic, p.quoteCurrency = :quoteCurrency"
+          + " WHERE p.portfolioEntryId = :id")
+  int updateListingIdentity(
+      @Param("id") UUID portfolioEntryId,
+      @Param("shareClassFigi") String shareClassFigi,
+      @Param("compositeFigi") String compositeFigi,
+      @Param("mic") String mic,
+      @Param("quoteCurrency") String quoteCurrency);
 }

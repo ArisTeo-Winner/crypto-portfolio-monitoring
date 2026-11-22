@@ -71,4 +71,38 @@ class MarketHolidaySyncServiceTest {
     verifyNoInteractions(primary, fallback);
     verify(repository, never()).saveAll(anyList());
   }
+
+  @Test
+  void bmvCalendarIsGeneratedForThisYearAndNextKeepingExistingDates() {
+    // Existe el seed de 2026 sin el 2 de noviembre (el error que corrige la migración 2027).
+    when(repository.findByMarket("MX_BMV"))
+        .thenReturn(
+            List.of(
+                MarketHolidayEntity.builder()
+                    .market("MX_BMV")
+                    .holidayDate(java.time.LocalDate.of(2026, 1, 1))
+                    .name("Ano Nuevo")
+                    .build()));
+    MarketHolidaySyncService service =
+        new MarketHolidaySyncService(
+            List.of(primary, fallback),
+            repository,
+            false,
+            true,
+            java.time.Clock.fixed(
+                java.time.Instant.parse("2026-11-20T18:00:00Z"), java.time.ZoneOffset.UTC));
+
+    int inserted = service.syncMxHolidays();
+
+    ArgumentCaptor<List<MarketHolidayEntity>> captor = ArgumentCaptor.forClass(List.class);
+    verify(repository).saveAll(captor.capture());
+    List<java.time.LocalDate> dates =
+        captor.getValue().stream().map(MarketHolidayEntity::getHolidayDate).toList();
+    assertThat(dates)
+        .contains(java.time.LocalDate.of(2026, 11, 2), java.time.LocalDate.of(2027, 11, 15))
+        .doesNotContain(java.time.LocalDate.of(2026, 1, 1));
+    assertThat(captor.getValue()).allMatch(h -> "MX_BMV".equals(h.getMarket()));
+    assertThat(inserted).isEqualTo(dates.size());
+    verifyNoInteractions(primary, fallback);
+  }
 }

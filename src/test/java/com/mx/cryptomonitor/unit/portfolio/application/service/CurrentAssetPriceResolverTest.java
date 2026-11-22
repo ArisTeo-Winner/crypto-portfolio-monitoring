@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.FxRatePort;
+import com.mx.cryptomonitor.marketdata.application.port.out.ListingQuotePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver;
@@ -69,6 +70,42 @@ class CurrentAssetPriceResolverTest {
     assertThat(resolver.currentPrice("GOOGL", "STOCK", NO_TRANSACTIONS)).contains(BigDecimal.TEN);
     assertThat(resolver.currentPrice("VOO", "ETF", NO_TRANSACTIONS)).contains(BigDecimal.TEN);
     assertThat(resolver.currentPrice("SPX", "INDEX", NO_TRANSACTIONS)).contains(BigDecimal.TEN);
+  }
+
+  @Test
+  void londonListingIsNotPricedWithTheUsTickerUntilGbpFxExists() {
+    ListingQuotePort listingQuotes = org.mockito.Mockito.mock(ListingQuotePort.class);
+    when(listingQuotes.routes("XLON")).thenReturn(true);
+    CurrentAssetPriceResolver routed =
+        new CurrentAssetPriceResolver(
+            assetPricePort,
+            marketDataProvider,
+            fxRatePort,
+            listingQuotes,
+            Clock.fixed(Instant.parse("2026-11-19T04:10:00Z"), ZoneOffset.UTC));
+
+    assertThat(routed.currentPrice("SYNT", "STOCK", "XLON", NO_TRANSACTIONS)).isEmpty();
+
+    verifyNoInteractions(marketDataProvider);
+  }
+
+  @Test
+  void usAndSicListingsKeepUsingTheUsChain() {
+    ListingQuotePort listingQuotes = org.mockito.Mockito.mock(ListingQuotePort.class);
+    when(listingQuotes.routes(any())).thenReturn(false);
+    when(marketDataProvider.getLatest("MELI")).thenReturn(Optional.of(BigDecimal.TEN));
+    CurrentAssetPriceResolver routed =
+        new CurrentAssetPriceResolver(
+            assetPricePort,
+            marketDataProvider,
+            fxRatePort,
+            listingQuotes,
+            Clock.fixed(Instant.parse("2026-11-19T04:10:00Z"), ZoneOffset.UTC));
+
+    assertThat(routed.currentPrice("MELI", "STOCK", "XMEX", NO_TRANSACTIONS))
+        .contains(BigDecimal.TEN);
+    assertThat(routed.currentPrice("MELI", "STOCK", "XNAS", NO_TRANSACTIONS))
+        .contains(BigDecimal.TEN);
   }
 
   @Test

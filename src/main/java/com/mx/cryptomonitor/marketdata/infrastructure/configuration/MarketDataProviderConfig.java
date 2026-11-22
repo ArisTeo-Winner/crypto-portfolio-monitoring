@@ -25,8 +25,10 @@ import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockTimeSeriesPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.UnknownSymbolPort;
 import com.mx.cryptomonitor.marketdata.application.service.ClosedMarketQuotePolicy;
+import com.mx.cryptomonitor.marketdata.application.service.DelistingDetector;
 import com.mx.cryptomonitor.marketdata.application.service.StockQuoteOrchestrator;
 import com.mx.cryptomonitor.marketdata.application.service.TradingCalendarService;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.alphavantage.AlphaVantageAdapter;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.eodhd.EodhdAdapter;
 import com.mx.cryptomonitor.marketdata.infrastructure.outbound.massive.MassiveAdapter;
@@ -60,17 +62,37 @@ public class MarketDataProviderConfig {
   @ConditionalOnExpression(
       "'${marketdata.twelvedata.base-url:}' != '' and '${marketdata.twelvedata.api-key:}' != ''")
   public TwelveDataAdapter twelveDataAdapter(
-      WebClient webClient, TwelveDataProperties twelveDataProperties) {
+      WebClient webClient,
+      TwelveDataProperties twelveDataProperties,
+      QuoteFreshness stockQuoteFreshness) {
     return new TwelveDataAdapter(
-        webClient, twelveDataProperties.getBaseUrl(), twelveDataProperties.getApiKey());
+        webClient,
+        twelveDataProperties.getBaseUrl(),
+        twelveDataProperties.getApiKey(),
+        stockQuoteFreshness);
+  }
+
+  /**
+   * Antigüedad máxima de una cotización fechada para servirla como precio actual (ADR-0040 F0): un
+   * ticker dado de baja no debe valuarse con su última barra de hace años.
+   */
+  @Bean
+  public QuoteFreshness stockQuoteFreshness(
+      Clock clock, @Value("${marketdata.quote.max-age:P10D}") Duration maxAge) {
+    return QuoteFreshness.of(clock, maxAge);
   }
 
   /** Proveedor secundario: Alpha Vantage. */
   @Bean
   public StockQuoteProvider alphaVantageStockQuoteProvider(
-      WebClient webClient, AlphaVantageProperties alphaVantageProperties) {
+      WebClient webClient,
+      AlphaVantageProperties alphaVantageProperties,
+      QuoteFreshness stockQuoteFreshness) {
     return new AlphaVantageAdapter(
-        webClient, alphaVantageProperties.getBaseUrl(), alphaVantageProperties.getApiKey());
+        webClient,
+        alphaVantageProperties.getBaseUrl(),
+        alphaVantageProperties.getApiKey(),
+        stockQuoteFreshness);
   }
 
   /** Proveedor terciario: Massive (antes Polygon.io; opcional). */
@@ -78,9 +100,14 @@ public class MarketDataProviderConfig {
   @ConditionalOnExpression(
       "'${marketdata.massive.base-url:}' != '' and '${marketdata.massive.api-key:}' != ''")
   public StockQuoteProvider massiveStockQuoteProvider(
-      WebClient webClient, MassiveProperties massiveProperties) {
+      WebClient webClient,
+      MassiveProperties massiveProperties,
+      QuoteFreshness stockQuoteFreshness) {
     return new MassiveAdapter(
-        webClient, massiveProperties.getBaseUrl(), massiveProperties.getApiKey());
+        webClient,
+        massiveProperties.getBaseUrl(),
+        massiveProperties.getApiKey(),
+        stockQuoteFreshness);
   }
 
   /**
@@ -90,12 +117,13 @@ public class MarketDataProviderConfig {
   @Bean
   @ConditionalOnExpression("'${eodhd.base-url:}' != '' and '${eodhd.api-token:}' != ''")
   public StockQuoteProvider eodhdStockQuoteProvider(
-      WebClient webClient, EodhdProperties eodhdProperties) {
+      WebClient webClient, EodhdProperties eodhdProperties, QuoteFreshness stockQuoteFreshness) {
     return new EodhdAdapter(
         webClient,
         eodhdProperties.getBaseUrl(),
         eodhdProperties.getApiToken(),
-        eodhdProperties.getDefaultSuffix());
+        eodhdProperties.getDefaultSuffix(),
+        stockQuoteFreshness);
   }
 
   /**
@@ -122,6 +150,7 @@ public class MarketDataProviderConfig {
       ObjectProvider<ClosedMarketQuotePolicy> closedMarketQuotePolicy,
       ObjectProvider<OfficialClosePort> officialClosePort,
       ObjectProvider<UnknownSymbolPort> unknownSymbolPort,
+      ObjectProvider<DelistingDetector> delistingDetector,
       ObjectProvider<MeterRegistry> meterRegistry,
       Clock clock) {
     List<StockQuoteProvider> providers = new ArrayList<>();
@@ -135,6 +164,7 @@ public class MarketDataProviderConfig {
         closedMarketQuotePolicy.getIfAvailable(),
         officialClosePort.getIfAvailable(),
         unknownSymbolPort.getIfAvailable(),
+        delistingDetector.getIfAvailable(),
         meterRegistry.getIfAvailable(SimpleMeterRegistry::new),
         clock);
   }

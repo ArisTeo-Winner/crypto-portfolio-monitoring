@@ -36,6 +36,15 @@ public class AssetConfig {
     return builder.build();
   }
 
+  /** WebClient para la búsqueda de listados de TwelveData (ADR-0041), sin API key. */
+  @Bean
+  @Qualifier("twelveDataSearchWebClient")
+  public WebClient twelveDataSearchWebClient(
+      WebClient.Builder webClientBuilder,
+      @Value("${marketdata.twelvedata.base-url:https://api.twelvedata.com}") String baseUrl) {
+    return webClientBuilder.baseUrl(baseUrl).build();
+  }
+
   /**
    * WebClient para OpenFIGI (ADR-0019): identidad canonica (FIGI) via {@code POST /v3/mapping}. La
    * API key se envia por header {@code X-OPENFIGI-APIKEY} en el adapter, no aqui.

@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,11 @@ import com.mx.cryptomonitor.portfolio.application.port.out.AssetTransactionHisto
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
 
+/**
+ * Recalcula cada 5 minutos el valor de las posiciones. El valor y el P&L quedan en la moneda de la
+ * posición (ADR-0032 D4): un precio en otra moneda se convierte con el tipo de cambio de hoy, y sin
+ * tipo de cambio se conserva el valor previo.
+ */
 @Service
 @ConditionalOnProperty(
     value = "portfolio.price-update.enabled",
@@ -27,6 +33,7 @@ public class PriceUpdateService {
   private final CurrentAssetPriceResolver currentAssetPriceResolver;
   private final AssetTransactionHistoryPort assetTransactionHistoryPort;
   private final PortfolioEntryRepository portfolioEntryRepository;
+  private final CurrencyConverter currencyConverter;
   private final Clock clock;
 
   public PriceUpdateService(
@@ -34,9 +41,25 @@ public class PriceUpdateService {
       AssetTransactionHistoryPort assetTransactionHistoryPort,
       PortfolioEntryRepository portfolioEntryRepository,
       Clock clock) {
+    this(
+        currentAssetPriceResolver,
+        assetTransactionHistoryPort,
+        portfolioEntryRepository,
+        new CurrencyConverter(null, null),
+        clock);
+  }
+
+  @Autowired
+  public PriceUpdateService(
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      PortfolioEntryRepository portfolioEntryRepository,
+      CurrencyConverter currencyConverter,
+      Clock clock) {
     this.currentAssetPriceResolver = currentAssetPriceResolver;
     this.assetTransactionHistoryPort = assetTransactionHistoryPort;
     this.portfolioEntryRepository = portfolioEntryRepository;
+    this.currencyConverter = currencyConverter;
     this.clock = clock;
   }
 
@@ -77,11 +100,20 @@ public class PriceUpdateService {
   }
 
   private Optional<BigDecimal> resolveCurrentAssetPrice(PortfolioEntry entry) {
-    return currentAssetPriceResolver.currentPrice(
-        entry.getAssetSymbol(),
-        entry.getAssetType(),
-        () ->
-            assetTransactionHistoryPort.getTransactionsByUserAndSymbol(
-                entry.getUserId(), entry.getAssetSymbol()));
+    return currentAssetPriceResolver
+        .currentQuote(
+            entry.getAssetSymbol(),
+            entry.getAssetType(),
+            entry.getMic(),
+            () ->
+                assetTransactionHistoryPort
+                    .getTransactionsByUserAndSymbol(entry.getUserId(), entry.getAssetSymbol())
+                    .stream()
+                    .filter(t -> CurrencyConverter.same(t.currency(), entry.getPositionCurrency()))
+                    .toList())
+        .flatMap(
+            quote ->
+                currencyConverter.atToday(
+                    quote.amount(), quote.currency(), entry.getPositionCurrency()));
   }
 }

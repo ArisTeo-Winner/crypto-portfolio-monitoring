@@ -123,7 +123,9 @@ class TransactionCreateWithBearerIT {
     assertThat(savedTransaction.getPortfolioEntryId()).isNotNull();
     assertThat(portfolioEntryRepository.findById(savedTransaction.getPortfolioEntryId()))
         .isPresent();
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "BTC"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "BTC", "USD"))
         .isPresent();
   }
 
@@ -144,7 +146,9 @@ class TransactionCreateWithBearerIT {
         .andExpect(jsonPath("$.transactionType").value("BUY"))
         .andExpect(jsonPath("$.assetSymbol").value("BTC"));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "BTC"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "BTC", "USD"))
         .isPresent();
   }
 
@@ -165,7 +169,9 @@ class TransactionCreateWithBearerIT {
         .andExpect(jsonPath("$.transactionType").value("BUY"))
         .andExpect(jsonPath("$.assetSymbol").value("BNB"));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "BNB"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "BNB", "USD"))
         .isPresent();
     assertThat(
             transactionRepository.findAll().stream()
@@ -191,7 +197,9 @@ class TransactionCreateWithBearerIT {
         .andExpect(jsonPath("$.assetSymbol").value("AAPL"))
         .andExpect(jsonPath("$.assetType").value("STOCK"));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "AAPL"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "AAPL", "USD"))
         .hasValueSatisfying(entry -> assertThat(entry.getAssetType()).isEqualTo("STOCK"));
     assertThat(
             transactionRepository.findAll().stream()
@@ -414,9 +422,14 @@ class TransactionCreateWithBearerIT {
             jsonPath("$[*].assetSymbol")
                 .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("BTC"))));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "ETH"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "ETH", "USD"))
         .isPresent();
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "BTC")).isEmpty();
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "BTC", "USD"))
+        .isEmpty();
   }
 
   @Test
@@ -599,7 +612,10 @@ class TransactionCreateWithBearerIT {
             jsonPath("$[*].assetSymbol")
                 .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("SOL"))));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "SOL")).isEmpty();
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "SOL", "USD"))
+        .isEmpty();
   }
 
   @Test
@@ -657,7 +673,9 @@ class TransactionCreateWithBearerIT {
         .andExpect(jsonPath("$.totalQuantity").value(1.0))
         .andExpect(jsonPath("$.totalInvested").value(2000.00));
 
-    assertThat(portfolioEntryRepository.findByUserIdAndAssetSymbol(user.getId(), "ETH"))
+    assertThat(
+            portfolioEntryRepository.findByUserIdAndAssetSymbolAndPositionCurrency(
+                user.getId(), "ETH", "USD"))
         .hasValueSatisfying(
             entry -> {
               assertThat(entry.getTotalQuantity()).isEqualByComparingTo("1.00000000");

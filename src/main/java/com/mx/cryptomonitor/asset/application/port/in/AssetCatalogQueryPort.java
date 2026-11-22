@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.asset.application.port.in;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +40,21 @@ public interface AssetCatalogQueryPort {
    */
   Map<String, AssetDisplay> findDisplayBySymbols(Collection<String> symbols);
 
+  /**
+   * Estado en plaza de un conjunto de símbolos (ADR-0040 F1), en una sola consulta: permite que una
+   * posición diga "dada de baja el ..." en vez de conservar su valor en silencio.
+   *
+   * @return mapa {@code SYMBOL(upper) -> ListingStatus}; solo incluye símbolos del catálogo
+   */
+  Map<String, ListingStatus> findListingStatusBySymbols(Collection<String> symbols);
+
   /** Metadatos de display de un activo resueltos desde el catálogo. */
   record AssetDisplay(String name, String logoUrl) {}
+
+  /**
+   * @param marketStatus {@code ACTIVE}, {@code DELISTED}, {@code MUTED_BY_MERGER}, {@code BANKRUPT}
+   *     o {@code SUSPENDED}
+   * @param delistedOn fecha de baja; {@code null} si sigue vigente o se desconoce
+   */
+  record ListingStatus(String marketStatus, LocalDate delistedOn) {}
 }

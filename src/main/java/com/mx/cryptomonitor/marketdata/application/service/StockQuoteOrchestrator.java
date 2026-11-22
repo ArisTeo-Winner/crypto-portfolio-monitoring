@@ -61,6 +61,7 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
   private final ClosedMarketQuotePolicy closedMarketPolicy;
   private final OfficialClosePort officialClose;
   private final UnknownSymbolPort unknownSymbols;
+  private final DelistingDetector delistings;
   private final MeterRegistry meterRegistry;
   private final Clock clock;
   private final Map<String, FailureLogState> failureLogStates = new ConcurrentHashMap<>();
@@ -95,11 +96,35 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
       UnknownSymbolPort unknownSymbols,
       MeterRegistry meterRegistry,
       Clock clock) {
+    this(
+        providers,
+        quoteStore,
+        closedMarketPolicy,
+        officialClose,
+        unknownSymbols,
+        null,
+        meterRegistry,
+        clock);
+  }
+
+  /**
+   * @param delistings detector de bajas en bolsa; {@code null} desactiva ADR-0040 F1
+   */
+  public StockQuoteOrchestrator(
+      List<StockQuoteProvider> providers,
+      LastKnownQuotePort quoteStore,
+      ClosedMarketQuotePolicy closedMarketPolicy,
+      OfficialClosePort officialClose,
+      UnknownSymbolPort unknownSymbols,
+      DelistingDetector delistings,
+      MeterRegistry meterRegistry,
+      Clock clock) {
     this.providers = providers;
     this.quoteStore = quoteStore;
     this.closedMarketPolicy = closedMarketPolicy;
     this.officialClose = officialClose;
     this.unknownSymbols = unknownSymbols;
+    this.delistings = delistings;
     this.meterRegistry = meterRegistry;
     this.clock = clock;
   }
@@ -113,6 +138,12 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
     // Un solo simbolo canonico para la llave de Redis Y para los proveedores: si se marcara una
     // forma y se consultara otra, un proveedor que rechace "aapl " podria bloquear "AAPL".
     String key = canonical(symbol);
+    // Antes que la memoria de desconocidos: una baja confirmada no es un error del proveedor, así
+    // que se responde "sin precio" y la posición conserva su último valor válido.
+    if (delistings != null && delistings.isDelisted(key)) {
+      served("delisted");
+      return Optional.empty();
+    }
     boolean memoryApplies = unknownSymbols != null && TICKER.matcher(key).matches();
     if (memoryApplies && unknownSymbols.isUnknown(key)) {
       served("unknown_symbol_cached");
@@ -125,7 +156,16 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
       if (memoryApplies) {
         rememberUnknown(key, ex);
       }
+      suspectDelisting(key);
       throw ex;
+    }
+  }
+
+  // Un símbolo sin precio puede ser una baja en bolsa (ADR-0040 F1). La verificación corre fuera
+  // de este hilo y con tope, así que avisar no cuesta nada en la cotización.
+  private void suspectDelisting(String key) {
+    if (delistings != null) {
+      delistings.suspect(key);
     }
   }
 
@@ -135,8 +175,13 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
 
   private Optional<BigDecimal> latest(String symbol) {
     if (quoteStore == null) {
-      return executeFallback(symbol, provider -> provider.getLatest(symbol), "latest quote")
-          .map(ProviderQuote::price);
+      Optional<BigDecimal> price =
+          executeFallback(symbol, provider -> provider.getLatest(symbol), "latest quote")
+              .map(ProviderQuote::price);
+      if (price.isEmpty()) {
+        suspectDelisting(canonical(symbol));
+      }
+      return price;
     }
 
     String key = canonical(symbol);
@@ -168,6 +213,7 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
       return last;
     }
     if (fromChain.isEmpty()) {
+      suspectDelisting(key);
       return lastKnown(key);
     }
 

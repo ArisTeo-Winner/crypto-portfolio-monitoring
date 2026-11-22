@@ -16,4 +16,10 @@ public class MarketZoneQueryService implements MarketZoneQueryPort {
     Market market = Market.fromCurrencyAndExchange(currency, exchange);
     return market == null ? Optional.empty() : Optional.of(market.zone().getId());
   }
+
+  @Override
+  public Optional<String> zoneIdForMic(String mic) {
+    Market market = Market.fromMic(mic);
+    return market == null ? Optional.empty() : Optional.of(market.zone().getId());
+  }
 }

@@ -65,10 +65,11 @@ public class TransactionHistoryAdapter
         transaction.getFee(),
         transaction.getRealizedPnl(),
         transaction.getTransactionDate(),
-        transaction.getCurrency(),
+        transaction.pricingCurrency(),
         taxByTransaction.get(transaction.getTransactionId()),
         transaction.getMaturityDate(),
         transaction.getFaceValue(),
-        transaction.getCouponRate());
+        transaction.getCouponRate(),
+        transaction.getMic());
   }
 }

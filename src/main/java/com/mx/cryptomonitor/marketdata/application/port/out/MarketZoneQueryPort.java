@@ -16,4 +16,10 @@ public interface MarketZoneQueryPort {
    *     combinacion moneda/exchange no corresponde a un mercado con plaza conocida.
    */
   Optional<String> zoneIdFor(String currency, String exchange);
+
+  /**
+   * Zona de la plaza de un listado por su MIC (ADR-0040 F4): {@code XNAS} → Nueva York, {@code
+   * XMEX} → Ciudad de México. Vacío si la bolsa no tiene calendario.
+   */
+  Optional<String> zoneIdForMic(String mic);
 }

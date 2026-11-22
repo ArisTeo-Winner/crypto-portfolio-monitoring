@@ -1,7 +1,5 @@
 package com.mx.cryptomonitor.integration.asset;
 
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,7 +16,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.mx.cryptomonitor.asset.application.dto.AssetCatalogDto;
 import com.mx.cryptomonitor.asset.application.port.out.CatalogFetchPort;
 import com.mx.cryptomonitor.asset.application.port.out.CatalogStorePort;
-import com.mx.cryptomonitor.asset.domain.exception.CatalogPlanRestrictedException;
 import com.mx.cryptomonitor.integration.user.support.UserModuleIntegrationTest;
 
 class AssetSearchEndpointIT extends UserModuleIntegrationTest {
@@ -201,10 +198,7 @@ class AssetSearchEndpointIT extends UserModuleIntegrationTest {
   }
 
   @Test
-  void searchReturnsEmptyItemsInsteadOf500WhenFmpFailsPermanently() throws Exception {
-    when(catalogFetchPort.fetchTopStocks(anyInt()))
-        .thenThrow(new CatalogPlanRestrictedException("fetchTopStocks: endpoint restricted"));
-
+  void searchReturnsEmptyItemsInsteadOf500WhenTheListingProviderDoesNotAnswer() throws Exception {
     mockMvc
         .perform(get("/api/v1/assets/search").param("q", "XYZ"))
         .andExpect(status().isOk())

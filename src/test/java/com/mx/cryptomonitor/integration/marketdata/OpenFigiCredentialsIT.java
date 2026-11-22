@@ -16,6 +16,9 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import com.mx.cryptomonitor.asset.application.service.BmvIssueService;
+import com.mx.cryptomonitor.asset.infrastructure.outbound.openfigi.OpenFigiAdapter;
+
 /**
  * Valida OPENFIGI_API_KEY contra la API real de OpenFIGI (POST /v3/mapping), ADR-0019 / ADR-0002.
  * Sufijo IT: no corre con {@code mvn test}; requiere red saliente y una key real, por lo que se
@@ -95,5 +98,27 @@ class OpenFigiCredentialsIT {
     assertThat(shareClassFigi)
         .as("OpenFIGI /v3/mapping no incluyo shareClassFIGI (contrato cambiado?)")
         .isNotNull();
+  }
+
+  /**
+   * La referencia de EUA de un valor de la BMV (ADR-0032 D6) contra OpenFIGI real, con el adaptador
+   * de producción: un valor del SIC tiene por referencia el ticker de EUA de su clase de acción;
+   * una emisora mexicana no tiene. Sin key también responde (límite más estricto), por eso no se
+   * omite.
+   */
+  @Test
+  void sicListingsHaveAUsReferenceAndMexicanIssuersDoNot() {
+    String apiKey = System.getenv().getOrDefault("OPENFIGI_API_KEY", "");
+    String baseUrl = System.getenv().getOrDefault("OPENFIGI_BASE_URL", BASE_URL_DEFAULT);
+    OpenFigiAdapter openFigi =
+        new OpenFigiAdapter(WebClient.builder().baseUrl(baseUrl).build(), apiKey);
+    BmvIssueService service = new BmvIssueService(openFigi, true);
+
+    assertThat(service.referenceTicker("MELIN"))
+        .as("MELIN (MercadoLibre en el SIC, comprobante GBM 'MELI N')")
+        .contains("MELI");
+    assertThat(service.referenceTicker("FMTY14"))
+        .as("FMTY14 (Fibra MTY, emisora mexicana)")
+        .isEmpty();
   }
 }

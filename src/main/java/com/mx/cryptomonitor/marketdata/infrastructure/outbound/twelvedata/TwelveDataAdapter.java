@@ -24,8 +24,8 @@ import com.mx.cryptomonitor.marketdata.domain.exception.TwelveDataRateLimitExcep
 import com.mx.cryptomonitor.marketdata.domain.model.StockInterval;
 import com.mx.cryptomonitor.marketdata.domain.model.StockTimeSeries;
 import com.mx.cryptomonitor.marketdata.domain.model.StockTimeSeriesPoint;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.Exceptions;
 
@@ -48,7 +48,6 @@ import reactor.core.Exceptions;
  *
  * <p>Plan gratuito: 800 req/día, 8 req/min.
  */
-@RequiredArgsConstructor
 @Slf4j
 public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPort {
 
@@ -57,6 +56,19 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
   private final WebClient webClient;
   private final String baseUrl;
   private final String apiKey;
+  private final QuoteFreshness freshness;
+
+  public TwelveDataAdapter(WebClient webClient, String baseUrl, String apiKey) {
+    this(webClient, baseUrl, apiKey, QuoteFreshness.disabled());
+  }
+
+  public TwelveDataAdapter(
+      WebClient webClient, String baseUrl, String apiKey, QuoteFreshness freshness) {
+    this.webClient = webClient;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
+    this.freshness = freshness == null ? QuoteFreshness.disabled() : freshness;
+  }
 
   @Override
   public String providerName() {
@@ -64,14 +76,15 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
   }
 
   // -------------------------------------------------------------------------
-  // getLatest — endpoint /price
+  // getLatest — endpoint /quote (ADR-0040 F3: trae la fecha de la cotización, a diferencia de
+  // /price, así que entra al filtro de antigüedad de F0). Mismo costo: 1 crédito por consulta.
   // -------------------------------------------------------------------------
 
   @Override
   public Optional<BigDecimal> getLatest(String symbol) {
-    log.debug("TwelveData /price para {}", symbol);
+    log.debug("TwelveData /quote para {}", symbol);
 
-    String url = "%s/price?symbol=%s&apikey=%s".formatted(baseUrl, symbol, apiKey);
+    String url = "%s/quote?symbol=%s&apikey=%s".formatted(baseUrl, symbol, apiKey);
 
     return webClient
         .get()
@@ -85,7 +98,7 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
                     .map(
                         body -> {
                           log.error(
-                              "TwelveData /price: API key invalida o expirada (HTTP {}). "
+                              "TwelveData /quote: API key invalida o expirada (HTTP {}). "
                                   + "Verifique la variable TWELVEDATA_API_KEY. Detalle: {}",
                               response.statusCode().value(),
                               body);
@@ -98,7 +111,7 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
                         reactor.core.publisher.Mono.fromCallable(
                             () -> {
                               log.error(
-                                  "TwelveData /price: API key invalida o expirada (HTTP {})."
+                                  "TwelveData /quote: API key invalida o expirada (HTTP {})."
                                       + " Verifique la variable TWELVEDATA_API_KEY.",
                                   response.statusCode().value());
                               return new TwelveDataAuthException(
@@ -118,10 +131,16 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
                             new TwelveDataRateLimitException("HTTP 429 de TwelveData"))))
         .onStatus(
             status -> status.value() == 404,
+            // El aviso "available starting with the Grow plan" llega como HTTP 404 con el mensaje
+            // en
+            // el cuerpo (verificado en vivo con SYNT:LSE): el símbolo existe, el plan no lo cubre.
             response ->
-                reactor.core.publisher.Mono.just(
-                    new TwelveDataInvalidSymbolException(
-                        "Simbolo no encontrado en TwelveData: " + symbol)))
+                response
+                    .bodyToMono(String.class)
+                    .map(body -> notFoundOrPlanLimit(symbol, body))
+                    .switchIfEmpty(
+                        reactor.core.publisher.Mono.fromCallable(
+                            () -> notFoundOrPlanLimit(symbol, null))))
         .onStatus(
             status ->
                 status.is4xxClientError()
@@ -162,29 +181,43 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
                                     + response.statusCode().value()
                                     + ")"))))
         .bodyToMono(Map.class)
-        .map(this::extractPrice)
+        .map(json -> extractPrice(symbol, json))
         .onErrorMap(
             WebClientRequestException.class,
             ex -> {
-              log.error("TwelveData /price: error de red/timeout para {}", symbol, ex);
+              log.error("TwelveData /quote: error de red/timeout para {}", symbol, ex);
               return new TwelveDataException(
                   "Error de conectividad con TwelveData para el simbolo: " + symbol, ex);
             })
         .onErrorMap(
             ex -> !isKnownProviderException(ex),
             ex -> {
-              log.error("Error inesperado TwelveData /price para {}", symbol, ex);
+              log.error("Error inesperado TwelveData /quote para {}", symbol, ex);
               return new TwelveDataException(
                   "No se pudo consultar TwelveData para el simbolo: " + symbol, ex);
             })
         .block();
   }
 
+  /**
+   * {@code /quote} entrega el precio en {@code close} y la sesión en {@code datetime}; {@code
+   * price} se acepta por compatibilidad con la respuesta de {@code /price}.
+   */
   @SuppressWarnings("unchecked")
-  private Optional<BigDecimal> extractPrice(Map<String, Object> json) {
+  private Optional<BigDecimal> extractPrice(String symbol, Map<String, Object> json) {
     throwIfBodyContainsError(json);
 
-    Object price = json.get("price");
+    LocalDate tradingDay = parseTradingDay(json.get("datetime"));
+    if (freshness.isStale(tradingDay)) {
+      log.info(
+          "TwelveData devolvio para {} una cotizacion del {}, mas antigua que {}: se descarta como"
+              + " precio actual (probable ticker dado de baja).",
+          symbol,
+          tradingDay,
+          freshness.maxAge());
+      return Optional.empty();
+    }
+    Object price = json.containsKey("close") ? json.get("close") : json.get("price");
     if (price == null) {
       return Optional.empty();
     }
@@ -193,6 +226,22 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
       return Optional.empty();
     }
     return Optional.of(new BigDecimal(raw));
+  }
+
+  // "2026-11-20" en velas diarias, "2026-11-20 15:59:00" en intradía.
+  private static LocalDate parseTradingDay(Object raw) {
+    if (raw == null) {
+      return null;
+    }
+    String text = String.valueOf(raw).trim();
+    if (text.length() < 10) {
+      return null;
+    }
+    try {
+      return LocalDate.parse(text.substring(0, 10));
+    } catch (java.time.format.DateTimeParseException ex) {
+      return null;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -258,10 +307,16 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
                             new TwelveDataRateLimitException("HTTP 429 de TwelveData"))))
         .onStatus(
             status -> status.value() == 404,
+            // El aviso "available starting with the Grow plan" llega como HTTP 404 con el mensaje
+            // en
+            // el cuerpo (verificado en vivo con SYNT:LSE): el símbolo existe, el plan no lo cubre.
             response ->
-                reactor.core.publisher.Mono.just(
-                    new TwelveDataInvalidSymbolException(
-                        "Simbolo no encontrado en TwelveData: " + symbol)))
+                response
+                    .bodyToMono(String.class)
+                    .map(body -> notFoundOrPlanLimit(symbol, body))
+                    .switchIfEmpty(
+                        reactor.core.publisher.Mono.fromCallable(
+                            () -> notFoundOrPlanLimit(symbol, null))))
         .onStatus(
             status ->
                 status.is4xxClientError()
@@ -579,7 +634,16 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
 
     switch (code) {
       case 429 -> throw new TwelveDataRateLimitException(message);
-      case 404 -> throw new TwelveDataInvalidSymbolException(message);
+      case 404 -> {
+        // En plan gratuito, un listado de otra bolsa responde 404 con "available starting with the
+        // Grow plan": el símbolo existe, solo que el plan no lo cubre. No debe marcarse
+        // inexistente.
+        if (isPlanRestrictionMessage(message)) {
+          log.info("TwelveData: el plan contratado no cubre la consulta ({})", message);
+          throw new TwelveDataException("TwelveData no cubre el simbolo con el plan actual");
+        }
+        throw new TwelveDataInvalidSymbolException(message);
+      }
       case 400 -> {
         // Twelve Data reutiliza code=400 para "símbolo no existe" Y "sin datos para esas fechas".
         // Solo se detiene el fallback cuando el mensaje indica claramente que el símbolo no existe.
@@ -603,6 +667,23 @@ public class TwelveDataAdapter implements StockQuoteProvider, StockTimeSeriesPor
       default -> throw new TwelveDataException(
           "TwelveData error inesperado (code=" + code + "): " + message);
     }
+  }
+
+  private static RuntimeException notFoundOrPlanLimit(String symbol, String body) {
+    if (isPlanRestrictionMessage(body)) {
+      log.info("TwelveData: el plan contratado no cubre {}", symbol);
+      return new TwelveDataException(
+          "TwelveData no cubre el simbolo con el plan actual: " + symbol);
+    }
+    return new TwelveDataInvalidSymbolException("Simbolo no encontrado en TwelveData: " + symbol);
+  }
+
+  private static boolean isPlanRestrictionMessage(String message) {
+    if (message == null) {
+      return false;
+    }
+    String lower = message.toLowerCase(java.util.Locale.ROOT);
+    return lower.contains("available starting with") || lower.contains("upgrade");
   }
 
   /**

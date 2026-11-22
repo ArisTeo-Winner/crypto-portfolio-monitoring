@@ -1,7 +1,9 @@
 package com.mx.cryptomonitor.asset.application.service;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Locale;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,25 +27,34 @@ public class SecurityStatusService implements SecurityStatusPort {
   @Override
   @Transactional
   public void markDelisted(String symbol) {
-    applyStatus(symbol, MarketStatus.DELISTED);
+    applyStatus(symbol, MarketStatus.DELISTED, null);
+  }
+
+  @Override
+  @Transactional
+  public void markDelisted(String symbol, LocalDate delistedOn) {
+    applyStatus(symbol, MarketStatus.DELISTED, delistedOn);
   }
 
   @Override
   @Transactional
   public void markBankrupt(String symbol) {
-    applyStatus(symbol, MarketStatus.BANKRUPT);
+    applyStatus(symbol, MarketStatus.BANKRUPT, null);
   }
 
-  private void applyStatus(String symbol, MarketStatus status) {
+  private void applyStatus(String symbol, MarketStatus status, LocalDate delistedOn) {
     if (!StringUtils.hasText(symbol)) {
       return;
     }
-    String normalized = symbol.trim().toUpperCase();
+    String normalized = symbol.trim().toUpperCase(Locale.ROOT);
     assetCatalogRepository
         .findById(normalized)
         .ifPresent(
             row -> {
               row.setMarketStatus(status.name());
+              if (delistedOn != null) {
+                row.setDelistedOn(delistedOn);
+              }
               row.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));
               assetCatalogRepository.save(row);
               log.info("Seguridad {} marcada {}", normalized, status);

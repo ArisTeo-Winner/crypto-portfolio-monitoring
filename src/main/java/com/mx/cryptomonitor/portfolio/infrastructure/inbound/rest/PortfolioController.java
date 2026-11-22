@@ -91,8 +91,9 @@ public class PortfolioController {
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
     PortfolioHoldingsPerformanceResponse perf =
-        portfolioPerformancePresentationService.present(
-            portfolioQueryPort.getHoldingsPerformanceByPortfolioId(userId, "ALL", "ALL"),
+        portfolioPerformancePresentationService.presentComputedIn(
+            base ->
+                portfolioQueryPort.getHoldingsPerformanceByPortfolioId(userId, "ALL", "ALL", base),
             displayCurrency);
     return new PortfolioSummaryResponse(
         perf.costBasis(),
@@ -108,7 +109,10 @@ public class PortfolioController {
 
   @Operation(
       summary = "Obtener holding por activo",
-      description = "Obtiene la posicion actual del usuario autenticado para un activo especifico.")
+      description =
+          "Obtiene la posicion actual del usuario autenticado para un activo especifico. Si el"
+              + " activo se compro en dos monedas (NVDA en pesos y en dolares), currency elige la"
+              + " posicion; sin currency se devuelve la de dolares.")
   @ApiResponses(
       value = {
         @ApiResponse(
@@ -125,13 +129,15 @@ public class PortfolioController {
   @GetMapping("/{assetSymbol}")
   @PreAuthorize("hasRole('USER')")
   public PortfolioEntryResponse getCurrentUserPortfolioEntry(
-      @PathVariable String assetSymbol, Authentication authentication) {
+      @PathVariable String assetSymbol,
+      @RequestParam(required = false) String currency,
+      Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
     return portfolioQueryPort
-        .getPortfolioEntryByUserAndSymbol(userId, assetSymbol.toUpperCase())
+        .getPortfolioEntryByUserAndSymbol(userId, assetSymbol.toUpperCase(), currency)
         .map(entry -> portfolioEntryPresentationService.present(entry, displayCurrency))
         .orElseThrow(
             () ->
@@ -165,8 +171,10 @@ public class PortfolioController {
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
-    return portfolioPerformancePresentationService.present(
-        portfolioQueryPort.getHoldingsPerformanceByPortfolioId(userId, portfolioId, period),
+    return portfolioPerformancePresentationService.presentComputedIn(
+        base ->
+            portfolioQueryPort.getHoldingsPerformanceByPortfolioId(
+                userId, portfolioId, period, base),
         displayCurrency);
   }
 

@@ -40,8 +40,20 @@ public final class DividendTaxCalculator {
   /** Dividendo de una seguridad extranjera (US) en cuenta mexicana: retencion US seguida de MX. */
   public DividendTaxBreakdown foreignCashDividend(
       BigDecimal quantity, BigDecimal dividendPerShare) {
+    return cashDividend(quantity, dividendPerShare, "US");
+  }
+
+  /**
+   * Dividendo en efectivo con la retencion de origen del pais del emisor (ADR-0040 F5): EUA retiene
+   * su tasa (W-8BEN) antes que Mexico; una emisora mexicana no tiene retencion de origen. Un pais
+   * sin tasa en la tabla usa la tasa de origen de EUA, como antes de F5.
+   */
+  public DividendTaxBreakdown cashDividend(
+      BigDecimal quantity, BigDecimal dividendPerShare, String originCountry) {
+    BigDecimal sourceRate =
+        rates.sourceRateFor(originCountry).orElse(rates.sourceWithholdingRate());
     BigDecimal gross = money(amount(quantity).multiply(amount(dividendPerShare)));
-    BigDecimal sourceWithheld = money(gross.multiply(rates.sourceWithholdingRate()));
+    BigDecimal sourceWithheld = money(gross.multiply(amount(sourceRate)));
     BigDecimal afterSource = gross.subtract(sourceWithheld);
     BigDecimal localWithheld = money(afterSource.multiply(rates.localWithholdingRate()));
     BigDecimal totalWithheld = sourceWithheld.add(localWithheld);

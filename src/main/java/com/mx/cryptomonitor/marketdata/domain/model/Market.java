@@ -93,6 +93,22 @@ public enum Market {
     return preOpen != null && afterClose != null;
   }
 
+  /**
+   * Mercado del calendario de un listado por su MIC (ADR-0040 F4). Las bolsas de EUA comparten el
+   * calendario de NYSE; la BMV (que aloja al SIC) usa el suyo. Otra bolsa, o null, da null: su
+   * calendario aún no existe.
+   */
+  public static Market fromMic(String mic) {
+    if (mic == null) {
+      return null;
+    }
+    return switch (mic.trim().toUpperCase(java.util.Locale.ROOT)) {
+      case "XNAS", "XNYS", "ARCX", "XASE", "BATS" -> US_EQUITY;
+      case "XMEX" -> MX_BMV;
+      default -> null;
+    };
+  }
+
   /** Enruta un activo a su mercado por moneda/exchange (ADR-0012). Crypto queda fuera (null). */
   public static Market fromCurrencyAndExchange(String currency, String exchange) {
     if ("BMV".equalsIgnoreCase(exchange) || "MXN".equalsIgnoreCase(currency)) {

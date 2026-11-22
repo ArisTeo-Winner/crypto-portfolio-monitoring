@@ -62,6 +62,29 @@ class CoinbaseJwtSignerTest {
     assertThat(new CoinbaseJwtSigner(KEY_NAME, "", Clock.systemUTC()).isConfigured()).isFalse();
   }
 
+  @Test
+  void ed25519Base64KeyIsNotConfiguredInsteadOfFailingStartup() {
+    // Formato por defecto de las llaves CDP nuevas: 64 bytes en base64, sin cabecera PEM.
+    String ed25519Like = Base64.getEncoder().encodeToString(new byte[64]);
+
+    CoinbaseJwtSigner signer =
+        new CoinbaseJwtSigner(
+            "3f2b8c1e-0000-4000-8000-000000000000", ed25519Like, Clock.systemUTC());
+
+    assertThat(signer.isConfigured()).isFalse();
+  }
+
+  @Test
+  void malformedPemIsNotConfiguredInsteadOfFailingStartup() {
+    String quotedPem =
+        "\"-----BEGIN EC PRIVATE KEY-----\nnot-a-key\n-----END EC PRIVATE KEY-----\"";
+
+    assertThat(new CoinbaseJwtSigner(KEY_NAME, quotedPem, Clock.systemUTC()).isConfigured())
+        .isFalse();
+    assertThat(new CoinbaseJwtSigner(KEY_NAME, "garbage", Clock.systemUTC()).isConfigured())
+        .isFalse();
+  }
+
   private static KeyPair generateEcKeyPair() throws Exception {
     KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
     generator.initialize(new ECGenParameterSpec("secp256r1"));

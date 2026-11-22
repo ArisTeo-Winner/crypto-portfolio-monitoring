@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.marketdata.infrastructure.outbound.eodhd;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
@@ -13,6 +14,7 @@ import com.mx.cryptomonitor.marketdata.application.port.out.StockQuoteProvider;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderInvalidSymbolException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderUpstreamException;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.Exceptions;
@@ -33,12 +35,23 @@ public class EodhdAdapter implements StockQuoteProvider {
   private final String baseUrl;
   private final String apiToken;
   private final String defaultSuffix;
+  private final QuoteFreshness freshness;
 
   public EodhdAdapter(WebClient webClient, String baseUrl, String apiToken, String defaultSuffix) {
+    this(webClient, baseUrl, apiToken, defaultSuffix, QuoteFreshness.disabled());
+  }
+
+  public EodhdAdapter(
+      WebClient webClient,
+      String baseUrl,
+      String apiToken,
+      String defaultSuffix,
+      QuoteFreshness freshness) {
     this.webClient = webClient;
     this.baseUrl = baseUrl;
     this.apiToken = apiToken;
     this.defaultSuffix = (defaultSuffix == null || defaultSuffix.isBlank()) ? ".US" : defaultSuffix;
+    this.freshness = freshness == null ? QuoteFreshness.disabled() : freshness;
   }
 
   @Override
@@ -62,7 +75,7 @@ public class EodhdAdapter implements StockQuoteProvider {
             response -> {
               HttpStatusCode status = response.statusCode();
               if (status.is2xxSuccessful()) {
-                return response.bodyToMono(Map.class).map(this::extractClose);
+                return response.bodyToMono(Map.class).map(json -> extractClose(eodSymbol, json));
               }
               if (status.value() == 404) {
                 return response.releaseBody().thenReturn(Optional.<BigDecimal>empty());
@@ -107,8 +120,18 @@ public class EodhdAdapter implements StockQuoteProvider {
   }
 
   @SuppressWarnings("unchecked")
-  private Optional<BigDecimal> extractClose(Map<?, ?> json) {
+  private Optional<BigDecimal> extractClose(String eodSymbol, Map<?, ?> json) {
     if (json == null) {
+      return Optional.empty();
+    }
+    Instant tradedAt = epochSeconds(((Map<String, Object>) json).get("timestamp"));
+    if (freshness.isStale(tradedAt)) {
+      log.info(
+          "EODHD devolvio para {} una cotizacion del {}, mas antigua que {}: se descarta como"
+              + " precio actual (probable ticker dado de baja).",
+          eodSymbol,
+          tradedAt,
+          freshness.maxAge());
       return Optional.empty();
     }
     Object close = ((Map<String, Object>) json).get("close");
@@ -125,6 +148,14 @@ public class EodhdAdapter implements StockQuoteProvider {
     } catch (NumberFormatException ex) {
       return Optional.empty();
     }
+  }
+
+  // "timestamp" son segundos epoch de la última operación; "NA" o ausente = sin fecha.
+  private static Instant epochSeconds(Object timestamp) {
+    if (timestamp instanceof Number number) {
+      return Instant.ofEpochSecond(number.longValue());
+    }
+    return null;
   }
 
   private boolean isKnownProviderException(Throwable ex) {

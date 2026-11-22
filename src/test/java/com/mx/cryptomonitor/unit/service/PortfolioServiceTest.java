@@ -85,7 +85,7 @@ class PortfolioServiceTest {
             .totalInvested(new BigDecimal("2500.00"))
             .build();
     when(portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, "ETH"))
-        .thenReturn(Optional.of(entry));
+        .thenReturn(List.of(entry));
 
     Optional<PortfolioEntry> result =
         portfolioService.getPortfolioEntryByUserAndSymbol(userId, "ETH");
@@ -422,7 +422,7 @@ class PortfolioServiceTest {
   }
 
   @Test
-  void reconcileConvertsMxnCostToUsdBaseInPortfolioEntry() {
+  void reconcileKeepsMxnCostInPesosAndValuesAtTodaysRate() {
     UUID userId = UUID.randomUUID();
     when(transactionHistoryPort.getTransactionsByUser(userId))
         .thenReturn(
@@ -455,10 +455,12 @@ class PortfolioServiceTest {
 
     portfolioService.reconcilePortfolio(userId);
 
-    // Costo MXN 31562.38 normalizado a USD (/17.5147) = 1802.05, NO el crudo en pesos.
-    assertThat(saved[0].getTotalInvested()).isEqualByComparingTo("1802.05084872");
-    // P&L ~ breakeven (1801.22 - 1802.05), NO el falso -29761.
-    assertThat(saved[0].getTotalProfitLoss()).isEqualByComparingTo("-0.83");
+    // ADR-0032 D3: la posición en pesos lleva su costo en pesos, sin convertir.
+    assertThat(saved[0].getPositionCurrency()).isEqualTo("MXN");
+    assertThat(saved[0].getTotalInvested()).isEqualByComparingTo("31562.38");
+    // El precio en dólares se convierte a pesos con el tipo de cambio de hoy: 1801.22 × 17.5147.
+    assertThat(saved[0].getCurrentValue()).isEqualByComparingTo("31547.83");
+    assertThat(saved[0].getTotalProfitLoss()).isEqualByComparingTo("-14.55");
   }
 
   @Test

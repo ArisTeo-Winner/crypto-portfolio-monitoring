@@ -27,6 +27,7 @@ import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioEntryPort;
 import com.mx.cryptomonitor.transaction.application.dto.request.TransactionRequest;
 import com.mx.cryptomonitor.transaction.application.dto.response.TransactionResponse;
 import com.mx.cryptomonitor.transaction.application.mapper.TransactionMapper;
+import com.mx.cryptomonitor.transaction.application.service.TransactionListingIdentityService;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -44,6 +45,7 @@ class PortfolioTransactionRegistrationAdapterTest {
   @Mock private TransactionRepository transactionRepository;
   @Mock private TransactionMapper transactionMapper;
   @Mock private MarketZoneQueryPort marketZoneQuery;
+  @Mock private TransactionListingIdentityService listingIdentity;
 
   @InjectMocks private PortfolioTransactionRegistrationAdapter adapter;
 
@@ -165,5 +167,42 @@ class PortfolioTransactionRegistrationAdapterTest {
     assertThat(saved.getExecutionZoneId()).isEqualTo("America/New_York");
     assertThat(saved.getLocalExecutionTime()).isEqualTo(LocalDateTime.of(2026, 1, 15, 10, 0));
     assertThat(saved.getExecutedAtUtc()).isEqualTo(OffsetDateTime.parse("2026-01-15T15:00:00Z"));
+  }
+
+  @Test
+  void operationWithoutCurrencyTakesTheZoneOfItsExchange() {
+    UUID userId = UUID.randomUUID();
+    User user = new User();
+    user.setId(userId);
+    TransactionRequest request =
+        new TransactionRequest(
+            "MSFT",
+            AssetType.STOCK,
+            "BUY",
+            new BigDecimal("1"),
+            new BigDecimal("400.00"),
+            new BigDecimal("400.00"),
+            OffsetDateTime.parse("2026-01-15T15:00:00Z"),
+            BigDecimal.ZERO,
+            null,
+            null,
+            null,
+            "NASDAQ",
+            "GBM",
+            null,
+            null,
+            null,
+            null,
+            Boolean.FALSE);
+    Transaction mapped = new Transaction();
+    when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+    when(portfolioEntryPort.applyTransaction(any(UUID.class), any())).thenReturn(UUID.randomUUID());
+    when(transactionMapper.toEntity(request)).thenReturn(mapped);
+    when(marketZoneQuery.zoneIdForMic("XNAS")).thenReturn(Optional.of("America/New_York"));
+
+    adapter.registerTransaction(userId, request);
+
+    verify(transactionRepository).save(transactionCaptor.capture());
+    assertThat(transactionCaptor.getValue().getExecutionZoneId()).isEqualTo("America/New_York");
   }
 }

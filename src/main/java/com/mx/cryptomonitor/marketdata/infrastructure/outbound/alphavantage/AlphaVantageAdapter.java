@@ -2,6 +2,7 @@ package com.mx.cryptomonitor.marketdata.infrastructure.outbound.alphavantage;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Optional;
 
@@ -14,12 +15,11 @@ import com.mx.cryptomonitor.marketdata.domain.exception.AlphaVantageServerExcept
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderInvalidSymbolException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderRateLimitException;
 import com.mx.cryptomonitor.marketdata.domain.exception.ExternalProviderUpstreamException;
+import com.mx.cryptomonitor.marketdata.infrastructure.outbound.QuoteFreshness;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.Exceptions;
 
-@RequiredArgsConstructor
 @Slf4j
 public class AlphaVantageAdapter implements StockQuoteProvider {
 
@@ -32,6 +32,23 @@ public class AlphaVantageAdapter implements StockQuoteProvider {
   private final WebClient webClient;
   private final String alphaVantageBaseUrl;
   private final String alphaVantageApiKey;
+  private final QuoteFreshness freshness;
+
+  public AlphaVantageAdapter(
+      WebClient webClient, String alphaVantageBaseUrl, String alphaVantageApiKey) {
+    this(webClient, alphaVantageBaseUrl, alphaVantageApiKey, QuoteFreshness.disabled());
+  }
+
+  public AlphaVantageAdapter(
+      WebClient webClient,
+      String alphaVantageBaseUrl,
+      String alphaVantageApiKey,
+      QuoteFreshness freshness) {
+    this.webClient = webClient;
+    this.alphaVantageBaseUrl = alphaVantageBaseUrl;
+    this.alphaVantageApiKey = alphaVantageApiKey;
+    this.freshness = freshness == null ? QuoteFreshness.disabled() : freshness;
+  }
 
   @Override
   public String providerName() {
@@ -50,7 +67,7 @@ public class AlphaVantageAdapter implements StockQuoteProvider {
         .uri(url)
         .retrieve()
         .bodyToMono(Map.class)
-        .map(this::extractGlobalQuote)
+        .map(json -> extractGlobalQuote(symbol, json))
         .onErrorMap(
             ex -> !isKnownProviderException(ex),
             ex -> {
@@ -61,16 +78,37 @@ public class AlphaVantageAdapter implements StockQuoteProvider {
         .block();
   }
 
-  private Optional<BigDecimal> extractGlobalQuote(Map<String, Object> json) {
+  private Optional<BigDecimal> extractGlobalQuote(String symbol, Map<String, Object> json) {
     throwIfProviderReportedError(json);
     if (!json.containsKey(GLOBAL_QUOTE_KEY)) {
       return Optional.empty();
     }
 
     Map<String, String> quote = (Map) json.get(GLOBAL_QUOTE_KEY);
+    LocalDate tradingDay = parseTradingDay(quote.get("07. latest trading day"));
+    if (freshness.isStale(tradingDay)) {
+      log.info(
+          "AlphaVantage devolvio para {} una cotizacion del {}, mas antigua que {}: se descarta como"
+              + " precio actual (probable ticker dado de baja).",
+          symbol,
+          tradingDay,
+          freshness.maxAge());
+      return Optional.empty();
+    }
     String priceStr = quote.get("05. price");
 
     return Optional.ofNullable(priceStr).map(BigDecimal::new);
+  }
+
+  private static LocalDate parseTradingDay(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      return LocalDate.parse(raw.trim());
+    } catch (DateTimeParseException ex) {
+      return null;
+    }
   }
 
   @Override

@@ -226,6 +226,8 @@ class PriceUpdateServiceTest {
             .userId(UUID.randomUUID())
             .assetSymbol("USDMXN")
             .assetType("FOREX")
+            // Dólares comprados con pesos: el valor es pesos por dólar × cantidad.
+            .positionCurrency("MXN")
             .totalQuantity(new BigDecimal("1000"))
             .totalInvested(new BigDecimal("18000.00"))
             .build();
@@ -271,6 +273,8 @@ class PriceUpdateServiceTest {
         .userId(userId)
         .assetSymbol(symbol)
         .assetType("GOVERNMENT_BOND")
+        // CETES comprados en pesos: la posición y su devengo están en pesos (ADR-0032).
+        .positionCurrency("MXN")
         .totalQuantity(new BigDecimal("100"))
         .totalInvested(new BigDecimal("980.00"))
         .lastUpdated(lastUpdated)

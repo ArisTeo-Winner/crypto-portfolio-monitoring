@@ -121,6 +121,20 @@ public class Transaction {
   @Column(name = "currency", length = 3)
   private String currency;
 
+  // ADR-0040 F2: identidad del listado. Se llenan al registrar si el listado ya se conoce, o
+  // después, cuando asset lo resuelve.
+  @Column(name = "share_class_figi", length = 12)
+  private String shareClassFigi;
+
+  @Column(name = "composite_figi", length = 12)
+  private String compositeFigi;
+
+  @Column(name = "mic", length = 4)
+  private String mic;
+
+  @Column(name = "quote_currency", length = 3)
+  private String quoteCurrency;
+
   @Column(name = "face_value", precision = 18, scale = 8)
   private BigDecimal faceValue;
 
@@ -146,6 +160,21 @@ public class Transaction {
   public Transaction(@JsonProperty("transactionDate") OffsetDateTime transactionDate) {
     this.transactionDate =
         (transactionDate != null) ? transactionDate : OffsetDateTime.now(ZoneOffset.UTC);
+  }
+
+  /**
+   * Moneda en que está expresado el precio de la operación (ADR-0040 F4): la que dice la operación;
+   * si no dice ninguna, la moneda de cotización de su listado (F2), solo para EUA (USD) y México
+   * (MXN). Un precio en peniques (GBX) no se asume: queda null, como antes.
+   */
+  public String pricingCurrency() {
+    if (currency != null && !currency.isBlank()) {
+      return currency;
+    }
+    if ("USD".equalsIgnoreCase(quoteCurrency) || "MXN".equalsIgnoreCase(quoteCurrency)) {
+      return quoteCurrency.toUpperCase(java.util.Locale.ROOT);
+    }
+    return currency;
   }
 
   public void applyFriction(FrictionBreakdown breakdown) {

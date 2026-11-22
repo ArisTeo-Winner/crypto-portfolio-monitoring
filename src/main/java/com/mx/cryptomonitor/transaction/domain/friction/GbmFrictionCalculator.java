@@ -14,7 +14,7 @@ import java.math.RoundingMode;
  * <p>Las tasas (comisión/IVA/tolerancia) vienen de {@link FrictionRates}, externalizado desde
  * configuración; el constructor sin argumentos usa las tasas estándar.
  */
-public final class GbmFrictionCalculator {
+public final class GbmFrictionCalculator implements FrictionCalculator {
 
   private static final int MONEY_SCALE = 2;
   private static final int UNIT_SCALE = 8;
@@ -27,6 +27,36 @@ public final class GbmFrictionCalculator {
 
   public GbmFrictionCalculator(FrictionRates rates) {
     this.rates = rates != null ? rates : FrictionRates.standard();
+  }
+
+  /** GBM cubre sus tres comprobantes: BMV/SIC, dólares vía DriveWealth y alta manual. */
+  @Override
+  public boolean supports(TicketKind kind) {
+    return kind != null;
+  }
+
+  @Override
+  public FrictionBreakdown calculate(BrokerTicket ticket) {
+    return switch (ticket.kind()) {
+      case GBM_MX_EQUITY -> mexicanEquity(
+          ticket.side(), ticket.quantity(), ticket.unitPrice(), ticket.reportedTotal());
+      case DRIVEWEALTH -> driveWealth(
+          ticket.side(),
+          ticket.quantity(),
+          ticket.principalAmount(),
+          ticket.commission(),
+          ticket.transactionFee(),
+          ticket.otherFees(),
+          ticket.reportedTotal());
+      case MANUAL -> manual(
+          ticket.side(),
+          ticket.quantity(),
+          ticket.unitPrice(),
+          ticket.commission(),
+          ticket.iva(),
+          ticket.otherFees(),
+          ticket.reportedTotal());
+    };
   }
 
   public FrictionBreakdown mexicanEquity(

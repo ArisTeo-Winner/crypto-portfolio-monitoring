@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -35,6 +36,9 @@ import com.redis.testcontainers.RedisContainer;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
+// El contexto se cierra antes que su contenedor: si queda en caché, al apagar la JVM espera 20 s
+// por cada consulta a una base que ya no existe.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AssetCatalogSeedIT {
 
   private static final Set<String> LEGACY_ASSET_TYPES = Set.of("BONOS", "INDICE");

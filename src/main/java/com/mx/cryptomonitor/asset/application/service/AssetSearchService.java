@@ -5,10 +5,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -18,12 +21,14 @@ import com.mx.cryptomonitor.asset.application.dto.AssetCatalogDto;
 import com.mx.cryptomonitor.asset.application.dto.response.AssetOptionResponse;
 import com.mx.cryptomonitor.asset.application.dto.response.AssetSearchResponse;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
-import com.mx.cryptomonitor.asset.application.port.out.CatalogFetchPort;
 import com.mx.cryptomonitor.asset.application.port.out.CatalogStorePort;
-import com.mx.cryptomonitor.asset.domain.exception.CatalogFetchException;
+import com.mx.cryptomonitor.asset.application.port.out.ListingSearchCachePort;
+import com.mx.cryptomonitor.asset.application.port.out.ListingSearchPort;
+import com.mx.cryptomonitor.asset.application.port.out.ListingSearchPort.ListingCandidate;
 import com.mx.cryptomonitor.asset.domain.model.AssetCatalogEntity;
 import com.mx.cryptomonitor.asset.domain.model.AssetType;
 import com.mx.cryptomonitor.asset.domain.repository.AssetCatalogRepository;
+import com.mx.cryptomonitor.shared.identity.ListingMarkets;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,30 +40,66 @@ public class AssetSearchService implements AssetCatalogQueryPort {
 
   private static final int DEFAULT_LIMIT = 10;
   private static final int MAX_LIMIT = 20;
-  private static final Duration MISC_TTL = Duration.ofHours(24);
+  private static final Duration LISTING_SEARCH_TTL = Duration.ofHours(24);
+  // Solo texto que puede ser un ticker o un nombre de empresa llega al proveedor.
+  private static final Pattern REMOTE_QUERY =
+      Pattern.compile("^[\\p{L}0-9][\\p{L}0-9 .&'\\-]{1,29}$");
+  private static final Pattern TICKER = Pattern.compile("^[A-Z0-9][A-Z0-9.\\-]{0,19}$");
+  private static final Set<String> STOCK_INSTRUMENTS =
+      Set.of(
+          "common stock",
+          "preferred stock",
+          "american depositary receipt",
+          "depositary receipt",
+          "global depositary receipt",
+          "reit");
+  private static final Map<String, String> COUNTRY_BY_COMPOSITE =
+      Map.of(ListingMarkets.US, "US", ListingMarkets.MX, "MX", ListingMarkets.UK, "GB");
 
   private final CatalogStorePort redisService;
-  private final CatalogFetchPort fmpAdapter;
   private final AssetCatalogRepository assetCatalogRepository;
+  private final ListingSearchPort listingSearch;
+  private final ListingSearchCachePort listingSearchCache;
 
+  /**
+   * Catálogo local primero; después los listados de todas las bolsas que se pueden cotizar
+   * (ADR-0041), así "BIMB" encuentra BIMBOA de la BMV en pesos aunque no esté en el catálogo. Un
+   * listado del catálogo y uno remoto del mismo símbolo y país son el mismo renglón. Un renglón del
+   * catálogo sin bolsa (TLT como bono, BTC) tapa cualquier listado remoto con su símbolo: el
+   * catálogo ya decidió qué es ese símbolo.
+   */
   public AssetSearchResponse search(String query, Integer limit) {
     String q = normalizeQuery(query);
     int lim = normalizeLimit(limit);
     String lower = q.toLowerCase(Locale.ROOT);
 
-    List<AssetCatalogDto> candidates = searchInRedis(lower);
-
-    if (candidates.isEmpty()) {
-      candidates = lookupOnDemand(q.toUpperCase());
+    List<AssetOptionResponse> options =
+        new ArrayList<>(
+            searchInRedis(lower).stream()
+                .sorted(searchComparator(lower))
+                .map(this::toResponse)
+                .toList());
+    Set<String> seen = new HashSet<>();
+    Set<String> catalogedWithoutCountry = new HashSet<>();
+    for (AssetOptionResponse option : options) {
+      seen.add(listingKey(option));
+      if (option.country() == null) {
+        catalogedWithoutCountry.add(option.symbol().toUpperCase(Locale.ROOT));
+      }
+    }
+    for (ListingCandidate listing : remoteListings(q)) {
+      AssetOptionResponse option = toResponse(listing);
+      if (!catalogedWithoutCountry.contains(option.symbol().toUpperCase(Locale.ROOT))
+          && seen.add(listingKey(option))) {
+        options.add(option);
+      }
     }
 
     List<AssetOptionResponse> items =
-        candidates.stream()
-            .sorted(searchComparator(lower))
+        options.stream()
+            .sorted(Comparator.comparingInt(option -> matchRank(option, lower)))
             .limit(lim)
-            .map(this::toResponse)
             .toList();
-
     return new AssetSearchResponse(items, items.size(), q);
   }
 
@@ -119,6 +160,29 @@ public class AssetSearchService implements AssetCatalogQueryPort {
           .ifPresent(dto -> display.put(upper, new AssetDisplay(dto.name(), dto.logoUrl())));
     }
     return display;
+  }
+
+  // Se lee de la base y no de la caché de Redis: el estado lo cambia el detector de bajas
+  // (ADR-0040 F1) y la entrada en caché no lo lleva. Es una sola consulta por llave primaria.
+  @Override
+  public Map<String, ListingStatus> findListingStatusBySymbols(Collection<String> symbols) {
+    if (symbols == null || symbols.isEmpty()) {
+      return Map.of();
+    }
+    List<String> keys =
+        symbols.stream()
+            .filter(s -> s != null && !s.isBlank())
+            .map(s -> s.trim().toUpperCase(Locale.ROOT))
+            .distinct()
+            .toList();
+    if (keys.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, ListingStatus> statuses = new HashMap<>();
+    for (AssetCatalogEntity row : assetCatalogRepository.findAllById(keys)) {
+      statuses.put(row.getSymbol(), new ListingStatus(row.getMarketStatus(), row.getDelistedOn()));
+    }
+    return statuses;
   }
 
   public List<AssetOptionResponse> getPopular(String assetType) {
@@ -190,22 +254,57 @@ public class AssetSearchService implements AssetCatalogQueryPort {
     return results;
   }
 
-  private List<AssetCatalogDto> lookupOnDemand(String symbol) {
-    List<AssetCatalogDto> found;
-    try {
-      found =
-          fmpAdapter.fetchTopStocks(1).stream()
-              .filter(d -> d.symbol().equalsIgnoreCase(symbol))
-              .toList();
-    } catch (CatalogFetchException e) {
-      log.warn(
-          "Lookup on-demand fallo para simbolo {}, devolviendo vacio: {}", symbol, e.getMessage());
+  // Una falla del proveedor no se guarda: la siguiente búsqueda lo vuelve a intentar.
+  private List<ListingCandidate> remoteListings(String query) {
+    if (!REMOTE_QUERY.matcher(query).matches()) {
       return List.of();
     }
-    if (!found.isEmpty()) {
-      redisService.saveMiscEntry(found.get(0), MISC_TTL);
+    String key = query.toUpperCase(Locale.ROOT);
+    Optional<List<ListingCandidate>> cached = listingSearchCache.find(key);
+    if (cached.isPresent()) {
+      return cached.get();
     }
-    return found;
+    Optional<List<ListingCandidate>> found = listingSearch.search(key);
+    if (found.isEmpty()) {
+      log.debug("Busqueda de listados sin respuesta del proveedor; solo catalogo local.");
+      return List.of();
+    }
+    List<ListingCandidate> priceable = found.get().stream().filter(this::isPriceable).toList();
+    listingSearchCache.save(key, priceable, LISTING_SEARCH_TTL);
+    return priceable;
+  }
+
+  // Solo bolsas que sabemos cotizar (EUA con OTC, BMV y Londres) y tipos que registramos: un
+  // listado de Fráncfort en euros se podría elegir, pero después no tendría precio.
+  private boolean isPriceable(ListingCandidate listing) {
+    return listing.symbol() != null
+        && TICKER.matcher(listing.symbol()).matches()
+        && ListingMarkets.compositeCodeOfMic(listing.mic()).isPresent()
+        && assetTypeOf(listing.instrumentType()).isPresent();
+  }
+
+  private static Optional<String> assetTypeOf(String instrumentType) {
+    String type = instrumentType == null ? "" : instrumentType.trim().toLowerCase(Locale.ROOT);
+    if ("etf".equals(type)) {
+      return Optional.of(AssetType.ETF.name());
+    }
+    return STOCK_INSTRUMENTS.contains(type)
+        ? Optional.of(AssetType.STOCK.name())
+        : Optional.empty();
+  }
+
+  private static String listingKey(AssetOptionResponse option) {
+    return option.symbol().toUpperCase(Locale.ROOT)
+        + "|"
+        + (option.country() == null ? "" : option.country());
+  }
+
+  private static int matchRank(AssetOptionResponse option, String lower) {
+    String symbol = option.symbol().toLowerCase(Locale.ROOT);
+    if (symbol.equals(lower)) {
+      return 0;
+    }
+    return symbol.startsWith(lower) ? 1 : 2;
   }
 
   private boolean matches(AssetCatalogDto dto, String lower) {
@@ -220,13 +319,54 @@ public class AssetSearchService implements AssetCatalogQueryPort {
   }
 
   private AssetOptionResponse toResponse(AssetCatalogDto dto) {
+    boolean exchangeTraded = "STOCK".equals(dto.assetType()) || "ETF".equals(dto.assetType());
+    String exchange = blankToNull(dto.exchange());
+    String currency = blankToNull(dto.currency());
+    String composite =
+        exchangeTraded ? ListingMarkets.compositeCode(exchange, currency).orElse(null) : null;
+    String mic = exchangeTraded ? ListingMarkets.mic(exchange, currency).orElse(null) : null;
     return new AssetOptionResponse(
         dto.symbol().toLowerCase(Locale.ROOT),
         dto.symbol(),
         dto.name(),
         dto.assetType(),
         dto.logoUrl(),
-        !"INDEX".equals(dto.assetType()) && !"FOREX".equals(dto.assetType()));
+        !"INDEX".equals(dto.assetType()) && !"FOREX".equals(dto.assetType()),
+        exchange,
+        mic,
+        composite == null ? null : COUNTRY_BY_COMPOSITE.get(composite),
+        currency);
+  }
+
+  // El MIC de segmento (XNGS) se entrega como la bolsa (XNAS), igual que los del catálogo.
+  private AssetOptionResponse toResponse(ListingCandidate listing) {
+    String rawMic = listing.mic().trim().toUpperCase(Locale.ROOT);
+    String currency = normalizeCurrency(listing.currency());
+    String mic = ListingMarkets.mic(rawMic, currency).orElse(rawMic);
+    String composite = ListingMarkets.compositeCodeOfMic(mic).orElseThrow();
+    return new AssetOptionResponse(
+        listing.symbol().toLowerCase(Locale.ROOT) + ":" + mic.toLowerCase(Locale.ROOT),
+        listing.symbol(),
+        listing.name(),
+        assetTypeOf(listing.instrumentType()).orElseThrow(),
+        null,
+        true,
+        blankToNull(listing.exchange()),
+        mic,
+        COUNTRY_BY_COMPOSITE.get(composite),
+        currency);
+  }
+
+  private static String normalizeCurrency(String currency) {
+    String value = blankToNull(currency);
+    if (value == null) {
+      return null;
+    }
+    return "GBp".equals(value) ? "GBX" : value.toUpperCase(Locale.ROOT);
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
   }
 
   private String normalizeQuery(String query) {

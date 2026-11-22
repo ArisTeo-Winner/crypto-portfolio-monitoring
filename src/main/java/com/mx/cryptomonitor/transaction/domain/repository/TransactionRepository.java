@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.transaction.domain.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,4 +45,32 @@ public interface TransactionRepository
 
   @Query("SELECT DISTINCT t.assetSymbol FROM Transaction t WHERE t.currency = 'MXN'")
   List<String> findDistinctMxnSymbols();
+
+  /** (usuario, símbolo, moneda, posición enlazada) de las operaciones que no son en dólares. */
+  @Query(
+      "SELECT DISTINCT t.user.id, t.assetSymbol, t.currency, t.portfolioEntryId"
+          + " FROM Transaction t"
+          + " WHERE t.currency IS NOT NULL AND UPPER(TRIM(t.currency)) NOT IN ('', 'USD')"
+          + " AND UPPER(t.transactionType) <> 'DIVIDEND'")
+  List<Object[]> findDistinctNonDollarPositions();
+
+  // ADR-0040 F2: operaciones de un valor que aún no tienen identidad de listado.
+  List<Transaction> findByAssetSymbolAndAssetTypeInAndCompositeFigiIsNull(
+      String assetSymbol, Collection<AssetType> assetTypes);
+
+  List<Transaction> findByPortfolioEntryIdAndAssetTypeIn(
+      UUID portfolioEntryId, Collection<AssetType> assetTypes);
+
+  /** Combinaciones distintas (símbolo, tipo, bolsa, moneda) que faltan por identificar. */
+  @Query(
+      "SELECT DISTINCT t.assetSymbol, t.assetType, t.exchange, t.currency FROM Transaction t"
+          + " WHERE t.compositeFigi IS NULL AND t.assetType IN :assetTypes")
+  List<Object[]> findDistinctListingsWithoutIdentity(
+      @Param("assetTypes") Collection<AssetType> assetTypes);
+
+  @Query(
+      "SELECT DISTINCT t.portfolioEntryId FROM Transaction t"
+          + " WHERE t.compositeFigi IS NOT NULL AND t.assetType IN :assetTypes")
+  List<UUID> findPortfolioEntryIdsWithIdentity(
+      @Param("assetTypes") Collection<AssetType> assetTypes);
 }
