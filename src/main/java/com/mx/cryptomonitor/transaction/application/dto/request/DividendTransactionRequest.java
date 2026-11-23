@@ -2,7 +2,11 @@ package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -13,11 +17,44 @@ public record DividendTransactionRequest(
     String assetName,
     @NotBlank String assetType,
     @NotNull @Positive BigDecimal amount,
-    @NotNull OffsetDateTime transactionDate,
+    OffsetDateTime transactionDate,
     LocalDate exDividendDate,
     String dividendType,
     BigDecimal taxWithheld,
     String broker,
     String currency,
     String exchange,
-    BigDecimal amountPerShare) {}
+    BigDecimal amountPerShare,
+    // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
+    // con "Z" u offset seria un instante y se rechaza.
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+
+  public DividendTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      String assetType,
+      BigDecimal amount,
+      OffsetDateTime transactionDate,
+      LocalDate exDividendDate,
+      String dividendType,
+      BigDecimal taxWithheld,
+      String broker,
+      String currency,
+      String exchange,
+      BigDecimal amountPerShare) {
+    this(
+        assetSymbol,
+        assetName,
+        assetType,
+        amount,
+        transactionDate,
+        exDividendDate,
+        dividendType,
+        taxWithheld,
+        broker,
+        currency,
+        exchange,
+        amountPerShare,
+        null);
+  }
+}

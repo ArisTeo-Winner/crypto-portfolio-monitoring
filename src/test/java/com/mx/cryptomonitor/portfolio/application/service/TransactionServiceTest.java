@@ -567,6 +567,203 @@ class TransactionServiceTest {
   }
 
   @Test
+  @DisplayName("updateTransaction: la fecha editada es la de operación; la de registro no cambia")
+  void updateTransactionMovesTheOperationDateAndKeepsTheRegistrationDate() {
+    OffsetDateTime registered = OffsetDateTime.of(2026, 11, 22, 20, 58, 43, 0, ZoneOffset.UTC);
+    givenOperation("2026-11-22T18:00:00Z", "2026-11-22T12:00", "America/Mexico_City");
+    transaction.setCreatedAt(registered);
+
+    editDate("2026-08-28T18:00:00Z");
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2026-08-28T12:00"));
+    assertThat(transaction.getExecutionZoneId()).isEqualTo("America/Mexico_City");
+    assertThat(transaction.getExecutedAtUtc())
+        .isEqualTo(OffsetDateTime.parse("2026-08-28T18:00:00Z"));
+    assertThat(transaction.getTransactionDate()).isEqualTo(transaction.getExecutedAtUtc());
+    assertThat(transaction.getCreatedAt()).isEqualTo(registered);
+  }
+
+  @Test
+  @DisplayName("updateTransaction: la hora local usa el horario de verano de la fecha nueva")
+  void updateTransactionResolvesTheZoneRulesOfTheNewDate() {
+    givenOperation("2026-12-15T15:00:00Z", "2026-12-15T10:00", "America/New_York");
+
+    editDate("2026-07-15T14:00:00Z");
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2026-07-15T10:00"));
+  }
+
+  @Test
+  @DisplayName("updateTransaction: guardar de nuevo corrige una fecha que se quedó atrás")
+  void updateTransactionRepairsAnOperationDateLeftBehindByAPreviousEdit() {
+    givenOperation("2026-08-28T18:00:00Z", "2026-11-22T12:00", "America/Mexico_City");
+
+    editDate("2026-08-28T18:00:00Z");
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2026-08-28T12:00"));
+  }
+
+  @Test
+  @DisplayName("updateTransaction: editar otro campo no recorre el día de una operación sin hora")
+  void updateTransactionKeepsTheDayOfADateOnlyOperation() {
+    givenOperation("2025-06-10T00:00:00Z", "2025-06-10T00:00", "America/Mexico_City");
+
+    editDate("2025-06-10T00:00:00Z");
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2025-06-10T00:00"));
+  }
+
+  @Test
+  @DisplayName(
+      "updateTransaction: localExecutionTime es la hora de la plaza y gana sobre el instante")
+  void updateTransactionTakesTheVenueWallClock() {
+    givenOperation("2023-10-02T22:36:00Z", "2023-10-02T18:36", "America/New_York");
+
+    editWallClock("2023-10-02T10:30", "2030-01-01T00:00:00Z");
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2023-10-02T10:30"));
+    assertThat(transaction.getExecutedAtUtc())
+        .isEqualTo(OffsetDateTime.parse("2023-10-02T14:30:00Z"));
+    assertThat(transaction.getTransactionDate()).isEqualTo(transaction.getExecutedAtUtc());
+  }
+
+  @Test
+  @DisplayName("updateTransaction: cambiar la hora de una operación sin hora no la recorre de día")
+  void updateTransactionKeepsTheDayWhenAnHourIsAddedToADateOnlyOperation() {
+    givenOperation("2025-06-10T00:00:00Z", "2025-06-10T00:00", "America/Mexico_City");
+
+    editWallClock("2025-06-10T09:15", null);
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2025-06-10T09:15"));
+  }
+
+  @Test
+  @DisplayName("updateTransaction: reenviar la misma hora en minutos conserva los segundos")
+  void updateTransactionKeepsTheSecondsWhenTheMinuteDidNotChange() {
+    givenOperation("2026-08-28T18:00:43Z", "2026-08-28T12:00:43", "America/Mexico_City");
+
+    editWallClock("2026-08-28T12:00", null);
+
+    assertThat(transaction.getLocalExecutionTime())
+        .isEqualTo(java.time.LocalDateTime.parse("2026-08-28T12:00:43"));
+  }
+
+  @Test
+  @DisplayName("updateTransaction: sin ninguna fecha se rechaza")
+  void updateTransactionRejectsAMissingOperationDate() {
+    when(transactionRepository.findByTransactionIdAndUserId(transaction.getTransactionId(), userId))
+        .thenReturn(Optional.of(transaction));
+
+    assertThatThrownBy(() -> editWallClock(null, null))
+        .isInstanceOf(
+            com.mx.cryptomonitor.transaction.domain.exception.InvalidTransactionException.class)
+        .hasMessageContaining("fecha de operacion");
+  }
+
+  @Test
+  @DisplayName("updateTransaction: un importado acepta notas con la misma hora local, sin instante")
+  void updateTransactionImportedAcceptsNotesWithTheSameWallClock() {
+    transaction.setImportSource(
+        com.mx.cryptomonitor.transaction.domain.model.ImportSource.DRIVEWEALTH);
+    transaction.setAssetSymbol("BIMBOA");
+    transaction.setAssetType(AssetType.STOCK);
+    transaction.setQuantity(new BigDecimal("15"));
+    transaction.setPricePerUnit(new BigDecimal("59.18"));
+    transaction.setFee(new BigDecimal("2.56"));
+    transaction.setTransactionType("BUY");
+    givenOperation("2026-08-28T18:00:43Z", "2026-08-28T12:00:43", "America/Mexico_City");
+
+    editWallClock("2026-08-28T12:00", null);
+
+    verify(portfolioProjectionSyncPort, org.mockito.Mockito.never()).reconcileUserPortfolio(any());
+  }
+
+  @Test
+  @DisplayName(
+      "updateTransaction: mover la fecha recalcula los dividendos y acredita los que falten")
+  void updateTransactionReconcilesDividendsWhenTheDateMoves() {
+    givenHolding();
+
+    editWallClock("2026-08-28T12:00", null);
+
+    verify(dividendReconciliationUseCase).reconcileAccruedDividends(userId, "BIMBOA");
+    verify(eventPublisher)
+        .publishEvent(any(com.mx.cryptomonitor.shared.event.TransactionRegisteredEvent.class));
+  }
+
+  @Test
+  @DisplayName("updateTransaction: editar solo las notas no toca los dividendos")
+  void updateTransactionLeavesDividendsAloneWhenTheHoldingDidNotChange() {
+    givenHolding();
+
+    editWallClock("2026-11-22T12:00", null);
+
+    verify(dividendReconciliationUseCase, org.mockito.Mockito.never())
+        .reconcileAccruedDividends(any(), any());
+    verify(eventPublisher, org.mockito.Mockito.never()).publishEvent(any(Object.class));
+  }
+
+  private void givenHolding() {
+    transaction.setAssetSymbol("BIMBOA");
+    transaction.setAssetType(AssetType.STOCK);
+    transaction.setTransactionType("BUY");
+    transaction.setQuantity(new BigDecimal("15"));
+    givenOperation("2026-11-22T18:00:00Z", "2026-11-22T12:00", "America/Mexico_City");
+  }
+
+  private void editWallClock(String local, String instant) {
+    transactionService.updateTransaction(
+        userId,
+        transaction.getTransactionId(),
+        new UpdateTransactionRequest(
+            "BIMBOA",
+            "STOCK",
+            new BigDecimal("15"),
+            new BigDecimal("59.18"),
+            instant == null ? null : OffsetDateTime.parse(instant),
+            new BigDecimal("2.56"),
+            "nota",
+            null,
+            null,
+            null,
+            null,
+            local == null ? null : java.time.LocalDateTime.parse(local)),
+        IDEMPOTENCY_KEY);
+  }
+
+  private void givenOperation(String instant, String local, String zone) {
+    transaction.setTransactionDate(OffsetDateTime.parse(instant));
+    com.mx.cryptomonitor.transaction.domain.model.OperationTimestamps.apply(
+        transaction, java.time.LocalDateTime.parse(local), zone);
+    when(transactionRepository.findByTransactionIdAndUserId(transaction.getTransactionId(), userId))
+        .thenReturn(Optional.of(transaction));
+    when(transactionRepository.save(any(Transaction.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0, Transaction.class));
+  }
+
+  private void editDate(String instant) {
+    transactionService.updateTransaction(
+        userId,
+        transaction.getTransactionId(),
+        new UpdateTransactionRequest(
+            "BIMBOA",
+            "STOCK",
+            new BigDecimal("15"),
+            new BigDecimal("59.18"),
+            OffsetDateTime.parse(instant),
+            new BigDecimal("2.56"),
+            null,
+            null),
+        IDEMPOTENCY_KEY);
+  }
+
+  @Test
   @DisplayName("updateTransaction: throws on missing price for non-transfer")
   void updateTransactionRejectsMissingPriceForBuySell() {
     UUID txId = transaction.getTransactionId();

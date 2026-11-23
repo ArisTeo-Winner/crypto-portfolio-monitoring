@@ -2,8 +2,11 @@ package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 
 import jakarta.validation.constraints.NotBlank;
@@ -28,7 +31,51 @@ public record TransactionRequest(
     BigDecimal faceValue,
     LocalDate maturityDate,
     BigDecimal couponRate,
-    Boolean autoReinvestment) {
+    Boolean autoReinvestment,
+    // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
+    // con "Z" u offset seria un instante y se rechaza.
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+
+  public TransactionRequest(
+      String assetSymbol,
+      AssetType assetType,
+      String transactionType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      BigDecimal totalValue,
+      OffsetDateTime transactionDate,
+      BigDecimal fee,
+      String notes,
+      String transferType,
+      String assetName,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal faceValue,
+      LocalDate maturityDate,
+      BigDecimal couponRate,
+      Boolean autoReinvestment) {
+    this(
+        assetSymbol,
+        assetType,
+        transactionType,
+        quantity,
+        pricePerUnit,
+        totalValue,
+        transactionDate,
+        fee,
+        notes,
+        transferType,
+        assetName,
+        exchange,
+        broker,
+        currency,
+        faceValue,
+        maturityDate,
+        couponRate,
+        autoReinvestment,
+        null);
+  }
 
   public TransactionRequest(
       String assetSymbol,

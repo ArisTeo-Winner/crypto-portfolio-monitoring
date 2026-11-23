@@ -2,12 +2,16 @@ package com.mx.cryptomonitor.transaction.application.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -243,7 +247,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             || stored.getAssetType() != normalizedAssetType(request.assetType())
             || numberChanged(stored.getQuantity(), request.quantity())
             || numberChanged(stored.getPricePerUnit(), request.pricePerUnit())
-            || instantChanged(stored.getTransactionDate(), request.transactionDate())
+            || operationDateChanged(stored, request)
             || numberChanged(stored.getFee(), request.fee())
             || numberChanged(stored.getBrokerCommission(), request.brokerCommission())
             || numberChanged(stored.getBrokerIva(), request.brokerIva())
@@ -262,6 +266,59 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     }
     BigDecimal current = stored != null ? stored : BigDecimal.ZERO;
     return current.compareTo(requested) != 0;
+  }
+
+  /**
+   * ADR-0013: la fecha que se edita es la de operación, así que el binomio se mueve con ella.
+   *
+   * <p>Con {@code localExecutionTime} manda la hora del comprobante en la zona guardada. Con solo
+   * {@code transactionDate} llega un instante: una operación registrada sin hora guarda la
+   * medianoche de su plaza y la de UTC en {@code transactionDate}, así que si la fecha no cambió se
+   * conserva, porque recalcularla la correría un día.
+   */
+  private static void moveOperationDate(Transaction transaction, UpdateTransactionRequest request) {
+    String zoneId = transaction.getExecutionZoneId();
+    if (request.localExecutionTime() != null) {
+      if (zoneId == null) {
+        throw new InvalidTransactionException(
+            "La operacion no tiene zona horaria: envia transactionDate en lugar de"
+                + " localExecutionTime");
+      }
+      LocalDateTime local =
+          sameMinute(transaction.getLocalExecutionTime(), request.localExecutionTime())
+              ? transaction.getLocalExecutionTime()
+              : request.localExecutionTime();
+      OperationTimestamps.apply(transaction, local, zoneId);
+      transaction.setTransactionDate(transaction.getExecutedAtUtc());
+      return;
+    }
+    OffsetDateTime requested = request.transactionDate();
+    boolean sameInstant = !instantChanged(transaction.getTransactionDate(), requested);
+    boolean sameDay =
+        transaction.getLocalExecutionTime() != null
+            && transaction
+                .getLocalExecutionTime()
+                .toLocalDate()
+                .equals(requested.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate());
+    transaction.setTransactionDate(requested);
+    if (zoneId == null || (sameInstant && sameDay)) {
+      return;
+    }
+    OperationTimestamps.apply(
+        transaction, requested.atZoneSameInstant(ZoneId.of(zoneId)).toLocalDateTime(), zoneId);
+  }
+
+  private static boolean operationDateChanged(
+      Transaction stored, UpdateTransactionRequest request) {
+    return request.localExecutionTime() != null
+        ? !sameMinute(stored.getLocalExecutionTime(), request.localExecutionTime())
+        : instantChanged(stored.getTransactionDate(), request.transactionDate());
+  }
+
+  // El formulario trabaja en minutos: los segundos del comprobante no cuentan como un cambio.
+  private static boolean sameMinute(LocalDateTime stored, LocalDateTime requested) {
+    return stored != null
+        && stored.truncatedTo(ChronoUnit.MINUTES).equals(requested.truncatedTo(ChronoUnit.MINUTES));
   }
 
   private static boolean instantChanged(OffsetDateTime stored, OffsetDateTime requested) {
@@ -410,7 +467,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     null,
                     null,
                     null,
-                    null);
+                    null,
+                    request.localExecutionTime());
 
             TransactionResponse response =
                 transactionRegistrationPort.registerTransaction(userId, txRequest);
@@ -495,6 +553,11 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
               return notesOnly;
             }
 
+            String previousSymbol = transaction.getAssetSymbol();
+            BigDecimal previousQuantity = transaction.getQuantity();
+            LocalDateTime previousTime = transaction.getLocalExecutionTime();
+            OffsetDateTime previousDate = transaction.getTransactionDate();
+
             transaction.setAssetSymbol(request.assetSymbol().trim().toUpperCase(Locale.ROOT));
             transaction.setAssetType(normalizedAssetType(request.assetType()));
             transaction.setQuantity(request.quantity());
@@ -503,7 +566,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             transaction.setTotalValue(
                 calculateTotalValue(
                     transactionType, request.quantity(), transaction.getPricePerUnit()));
-            transaction.setTransactionDate(request.transactionDate());
+            moveOperationDate(transaction, request);
             applyFrictionOnUpdate(transaction, transactionType, request);
             transaction.setNotes(request.notes());
             transaction.setTransferType(
@@ -511,6 +574,20 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             transaction.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));
 
             Transaction saved = transactionRepository.save(transaction);
+            // Como al borrar: el derecho a dividendo depende de cuánto y cuándo se operó.
+            boolean holdingChanged =
+                !"DIVIDEND".equals(transactionType)
+                    && (!previousSymbol.equalsIgnoreCase(saved.getAssetSymbol())
+                        || numberChanged(previousQuantity, saved.getQuantity())
+                        || !Objects.equals(previousTime, saved.getLocalExecutionTime())
+                        || instantChanged(previousDate, saved.getTransactionDate()));
+            if (holdingChanged) {
+              dividendReconciliationUseCase.reconcileAccruedDividends(userId, previousSymbol);
+              if (!previousSymbol.equalsIgnoreCase(saved.getAssetSymbol())) {
+                dividendReconciliationUseCase.reconcileAccruedDividends(
+                    userId, saved.getAssetSymbol());
+              }
+            }
             portfolioProjectionSyncPort.reconcileUserPortfolio(userId);
             transactionRealizedPnlService.rebuildUserRealizedPnl(userId);
             portfolioProjectionSyncPort.recordUserPortfolioSnapshot(userId);
@@ -522,6 +599,10 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                 transactionMapper.toResponse(transactionRepository.save(saved));
             transactionAuditPort.logUpdateSuccess(
                 userId, describeSuccessfulMutation("Updated transaction", response));
+            // La fecha pudo moverse antes de una ex-date: el disparador acredita lo que falte.
+            if (holdingChanged) {
+              publishDividendSyncTriggerIfEligible(response);
+            }
             return response;
           } catch (RuntimeException ex) {
             log.error(
@@ -863,6 +944,10 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   }
 
   private void validateUpdateRequest(String transactionType, UpdateTransactionRequest request) {
+    if (request.transactionDate() == null && request.localExecutionTime() == null) {
+      throw new InvalidTransactionException(
+          "La fecha de operacion es obligatoria: envia localExecutionTime o transactionDate");
+    }
     boolean hasSplit =
         request.brokerCommission() != null
             || request.brokerIva() != null
@@ -909,7 +994,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         request.faceValue(),
         request.maturityDate(),
         request.couponRate(),
-        request.autoReinvestment());
+        request.autoReinvestment(),
+        request.localExecutionTime());
   }
 
   private TransactionRequest toLegacyRequest(SellTransactionRequest request) {
@@ -936,7 +1022,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         request.faceValue(),
         request.maturityDate(),
         request.couponRate(),
-        request.autoReinvestment());
+        request.autoReinvestment(),
+        request.localExecutionTime());
   }
 
   private TransactionRequest toLegacyRequest(TransferTransactionRequest request) {

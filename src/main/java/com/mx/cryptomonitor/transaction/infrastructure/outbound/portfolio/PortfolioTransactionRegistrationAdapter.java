@@ -65,6 +65,7 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
   }
 
   private void validateTransactionRequest(TransactionRequest request) {
+    validateOperationDate(request);
     boolean isDividend = "DIVIDEND".equalsIgnoreCase(request.transactionType());
     if (!isDividend
         && request.assetType() != null
@@ -88,6 +89,25 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
         && !"TRANSFER_OUT".equalsIgnoreCase(request.transferType())) {
       throw new InvalidTransactionException(
           "Tipo de transferencia invalido: " + request.transferType());
+    }
+  }
+
+  private void validateOperationDate(TransactionRequest request) {
+    if (request.localExecutionTime() == null) {
+      if (request.transactionDate() == null) {
+        throw new InvalidTransactionException(
+            "La fecha de operacion es obligatoria: envia localExecutionTime o transactionDate");
+      }
+      return;
+    }
+    // Sin bolsa no hay zona, y suponer una guardaria otra hora que la del comprobante.
+    if (request.assetType() == AssetType.CRYPTO) {
+      throw new InvalidTransactionException(
+          "Una cripto no tiene bolsa: envia transactionDate en lugar de localExecutionTime");
+    }
+    if (zoneOfListing(request).isEmpty()) {
+      throw new InvalidTransactionException(
+          "No se pudo determinar la bolsa de la operacion: envia currency o exchange");
     }
   }
 
@@ -132,10 +152,13 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
    * DriveWealth/GBM-equity lo sobreescribe despues con la hora de ejecucion real del comprobante.
    */
   private void applyOperationBinomial(Transaction transaction, TransactionRequest request) {
-    OffsetDateTime transactionDate = request.transactionDate();
-    if (transactionDate == null) {
+    if (request.localExecutionTime() != null) {
+      OperationTimestamps.apply(
+          transaction, request.localExecutionTime(), zoneOfListing(request).orElseThrow());
+      transaction.setTransactionDate(transaction.getExecutedAtUtc());
       return;
     }
+    OffsetDateTime transactionDate = request.transactionDate();
     String zoneId =
         request.assetType() == AssetType.CRYPTO ? "UTC" : zoneOfListing(request).orElse("UTC");
     LocalDateTime localExecutionTime =

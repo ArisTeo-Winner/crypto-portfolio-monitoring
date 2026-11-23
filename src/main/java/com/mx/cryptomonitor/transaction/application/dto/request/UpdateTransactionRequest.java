@@ -1,7 +1,11 @@
 package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -17,7 +21,7 @@ public record UpdateTransactionRequest(
         @Positive(message = "La cantidad debe ser mayor que cero")
         BigDecimal quantity,
     @Positive(message = "El precio por unidad debe ser mayor que cero") BigDecimal pricePerUnit,
-    @NotNull(message = "La fecha de transaccion no puede ser nula") OffsetDateTime transactionDate,
+    OffsetDateTime transactionDate,
     @PositiveOrZero(message = "La comision no puede ser negativa") BigDecimal fee,
     @Size(max = 255, message = "Las notas no pueden exceder 255 caracteres") String notes,
     @Pattern(
@@ -30,7 +34,37 @@ public record UpdateTransactionRequest(
     @PositiveOrZero(message = "La comision del broker no puede ser negativa")
         BigDecimal brokerCommission,
     @PositiveOrZero(message = "El IVA no puede ser negativo") BigDecimal brokerIva,
-    @PositiveOrZero(message = "Otros cargos no pueden ser negativos") BigDecimal otherFees) {
+    @PositiveOrZero(message = "Otros cargos no pueden ser negativos") BigDecimal otherFees,
+    // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
+    // con "Z" u offset seria un instante y se rechaza.
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+
+  public UpdateTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      OffsetDateTime transactionDate,
+      BigDecimal fee,
+      String notes,
+      String transferType,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees) {
+    this(
+        assetSymbol,
+        assetType,
+        quantity,
+        pricePerUnit,
+        transactionDate,
+        fee,
+        notes,
+        transferType,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        null);
+  }
 
   /** Forma sin desglose (fee plano): delega al canonico con split nulo. */
   public UpdateTransactionRequest(

@@ -433,6 +433,71 @@ class TransactionCreateWithBearerIT {
   }
 
   @Test
+  void operationDateIsTheVenueWallClockWhenCreatingAndEditing() throws Exception {
+    User user = persistRoleUser("tx-wall-clock-" + UUID.randomUUID() + "@example.com");
+    String accessToken = loginAndGetAccessToken(user.getEmail(), "ValidPass123!");
+    String body =
+        """
+        {"assetSymbol":"BIMBOA","assetType":"STOCK","quantity":15,"pricePerUnit":59.18,
+         "currency":"MXN","broker":"GBM","brokerCommission":2.21,"brokerIva":0.35,
+         "localExecutionTime":"%s"}
+        """;
+
+    mockMvc
+        .perform(
+            post("/api/v1/me/transactions/buy")
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Idempotency-Key", idempotencyKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.formatted("2026-11-22T12:00")))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.localExecutionTime").value("2026-11-22T12:00:00"))
+        .andExpect(jsonPath("$.executionZoneId").value("America/Mexico_City"))
+        .andExpect(jsonPath("$.executedAtUtc").value("2026-11-22T18:00:00Z"))
+        .andExpect(jsonPath("$.transactionDate").value("2026-11-22T18:00:00Z"));
+    Transaction saved =
+        transactionRepository.findAll().stream()
+            .filter(transaction -> transaction.getUser().getId().equals(user.getId()))
+            .findFirst()
+            .orElseThrow();
+
+    mockMvc
+        .perform(
+            put("/api/v1/me/transactions/{transactionId}", saved.getTransactionId())
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Idempotency-Key", idempotencyKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.formatted("2026-08-28T12:00:00")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.localExecutionTime").value("2026-08-28T12:00:00"))
+        .andExpect(jsonPath("$.executedAtUtc").value("2026-08-28T18:00:00Z"))
+        .andExpect(jsonPath("$.transactionDate").value("2026-08-28T18:00:00Z"));
+    assertThat(
+            transactionRepository.findById(saved.getTransactionId()).orElseThrow().getCreatedAt())
+        .isEqualTo(saved.getCreatedAt());
+
+    for (String invalid :
+        new String[] {"2026-08-28T12:00:00Z", "2026-08-28T12:00:00-06:00", "28/08/2026"}) {
+      mockMvc
+          .perform(
+              post("/api/v1/me/transactions/buy")
+                  .header("Authorization", "Bearer " + accessToken)
+                  .header("X-Idempotency-Key", idempotencyKey())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body.formatted(invalid)))
+          .andExpect(status().isBadRequest());
+    }
+    mockMvc
+        .perform(
+            post("/api/v1/me/transactions/buy")
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Idempotency-Key", idempotencyKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.formatted("2026-08-28T12:00").replace("localExecutionTime", "otro")))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void putTransactionShouldPreserveTransferSemanticsAndExposeUpdatedDetails() throws Exception {
     User user = persistRoleUser("tx-update-transfer-" + UUID.randomUUID() + "@example.com");
     String accessToken = loginAndGetAccessToken(user.getEmail(), "ValidPass123!");

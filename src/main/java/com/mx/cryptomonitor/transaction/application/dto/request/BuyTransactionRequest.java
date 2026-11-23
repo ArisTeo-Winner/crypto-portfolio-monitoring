@@ -2,7 +2,11 @@ package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,7 +24,7 @@ public record BuyTransactionRequest(
         @Positive(message = "El precio por unidad debe ser mayor que cero")
         BigDecimal pricePerUnit,
     @PositiveOrZero(message = "La comision no puede ser negativa") BigDecimal fee,
-    @NotNull(message = "La fecha de transaccion no puede ser nula") OffsetDateTime transactionDate,
+    OffsetDateTime transactionDate,
     @Size(max = 255, message = "Las notas no pueden exceder 255 caracteres") String notes,
     String assetName,
     String exchange,
@@ -32,7 +36,51 @@ public record BuyTransactionRequest(
     Boolean autoReinvestment,
     @PositiveOrZero(message = "La comision no puede ser negativa") BigDecimal brokerCommission,
     @PositiveOrZero(message = "El IVA no puede ser negativo") BigDecimal brokerIva,
-    @PositiveOrZero(message = "Otros cargos no pueden ser negativos") BigDecimal otherFees) {
+    @PositiveOrZero(message = "Otros cargos no pueden ser negativos") BigDecimal otherFees,
+    // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
+    // con "Z" u offset seria un instante y se rechaza.
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+
+  public BuyTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      BigDecimal fee,
+      OffsetDateTime transactionDate,
+      String notes,
+      String assetName,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal faceValue,
+      LocalDate maturityDate,
+      BigDecimal couponRate,
+      Boolean autoReinvestment,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees) {
+    this(
+        assetSymbol,
+        assetType,
+        quantity,
+        pricePerUnit,
+        fee,
+        transactionDate,
+        notes,
+        assetName,
+        exchange,
+        broker,
+        currency,
+        faceValue,
+        maturityDate,
+        couponRate,
+        autoReinvestment,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        null);
+  }
 
   /**
    * Constructor de compatibilidad: alta sin desglose de comision/IVA (import GBM legado, tests). El

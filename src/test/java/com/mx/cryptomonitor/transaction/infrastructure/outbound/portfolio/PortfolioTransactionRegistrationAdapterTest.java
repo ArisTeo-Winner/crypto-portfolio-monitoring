@@ -205,4 +205,91 @@ class PortfolioTransactionRegistrationAdapterTest {
     verify(transactionRepository).save(transactionCaptor.capture());
     assertThat(transactionCaptor.getValue().getExecutionZoneId()).isEqualTo("America/New_York");
   }
+
+  @Test
+  void wallClockOfANewYorkPurchaseIsNotShiftedByTheClientZone() {
+    when(marketZoneQuery.zoneIdForMic("XNAS"))
+        .thenReturn(java.util.Optional.of("America/New_York"));
+
+    Transaction saved = registerWallClock(wallClock(AssetType.STOCK, "NASDAQ", "USD"));
+
+    assertThat(saved.getLocalExecutionTime()).isEqualTo(LocalDateTime.of(2026, 7, 15, 10, 0));
+    assertThat(saved.getExecutionZoneId()).isEqualTo("America/New_York");
+    assertThat(saved.getExecutedAtUtc()).isEqualTo(OffsetDateTime.parse("2026-07-15T14:00:00Z"));
+    assertThat(saved.getTransactionDate()).isEqualTo(saved.getExecutedAtUtc());
+  }
+
+  @Test
+  void wallClockOfASicPurchaseIsMexicoCityTime() {
+    when(marketZoneQuery.zoneIdForMic("XMEX"))
+        .thenReturn(java.util.Optional.of("America/Mexico_City"));
+
+    Transaction saved = registerWallClock(wallClock(AssetType.STOCK, null, "MXN"));
+
+    assertThat(saved.getExecutionZoneId()).isEqualTo("America/Mexico_City");
+    assertThat(saved.getExecutedAtUtc()).isEqualTo(OffsetDateTime.parse("2026-07-15T16:00:00Z"));
+  }
+
+  @Test
+  void wallClockWithoutAnExchangeIsRejectedBeforeTouchingThePortfolio() {
+    assertRejected(wallClock(AssetType.STOCK, null, null), "currency o exchange");
+    assertRejected(wallClock(AssetType.CRYPTO, null, "USD"), "transactionDate");
+  }
+
+  @Test
+  void operationWithoutAnyDateIsRejected() {
+    assertRejected(request(AssetType.STOCK, null, "USD", null), "fecha de operacion");
+  }
+
+  private Transaction registerWallClock(TransactionRequest request) {
+    UUID userId = UUID.randomUUID();
+    User user = new User();
+    user.setId(userId);
+    Transaction mapped = new Transaction();
+    when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+    when(portfolioEntryPort.applyTransaction(any(UUID.class), any())).thenReturn(UUID.randomUUID());
+    when(transactionMapper.toEntity(request)).thenReturn(mapped);
+
+    adapter.registerTransaction(userId, request);
+
+    verify(transactionRepository).save(mapped);
+    return mapped;
+  }
+
+  private void assertRejected(TransactionRequest request, String message) {
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> adapter.registerTransaction(UUID.randomUUID(), request))
+        .isInstanceOf(
+            com.mx.cryptomonitor.transaction.domain.exception.InvalidTransactionException.class)
+        .hasMessageContaining(message);
+    org.mockito.Mockito.verifyNoInteractions(portfolioEntryPort);
+  }
+
+  private static TransactionRequest wallClock(AssetType type, String exchange, String currency) {
+    return request(type, exchange, currency, LocalDateTime.of(2026, 7, 15, 10, 0));
+  }
+
+  private static TransactionRequest request(
+      AssetType type, String exchange, String currency, LocalDateTime local) {
+    return new TransactionRequest(
+        "NVDA",
+        type,
+        "BUY",
+        BigDecimal.ONE,
+        new BigDecimal("100"),
+        new BigDecimal("100"),
+        null,
+        BigDecimal.ZERO,
+        null,
+        null,
+        null,
+        exchange,
+        "GBM",
+        currency,
+        null,
+        null,
+        null,
+        null,
+        local);
+  }
 }
