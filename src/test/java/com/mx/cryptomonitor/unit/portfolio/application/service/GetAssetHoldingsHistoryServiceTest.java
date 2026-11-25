@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -25,7 +26,9 @@ import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHoldingsHist
 import com.mx.cryptomonitor.portfolio.application.port.out.AssetTransactionHistoryPort;
 import com.mx.cryptomonitor.portfolio.application.port.out.MarketPriceHistoryPort;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
+import com.mx.cryptomonitor.portfolio.application.service.DailyPriceHistoryStore;
 import com.mx.cryptomonitor.portfolio.application.service.GetAssetHoldingsHistoryService;
+import com.mx.cryptomonitor.portfolio.application.service.PriceListing;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
@@ -190,6 +193,95 @@ class GetAssetHoldingsHistoryServiceTest {
     assertThat(response.markers()).hasSize(1);
     assertThat(response.markers().getFirst().quantity()).isEqualByComparingTo("1");
     assertThat(response.markers().getFirst().price()).isEqualByComparingTo("50");
+  }
+
+  @Test
+  void bmvPositionIsServedInPesosFromTheDailyStore() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    GetAssetHoldingsHistoryService withStore = withStore(store);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "BIMBOA"))
+        .thenReturn(List.of(listed("BIMBOA", "BUY", "XMEX"), listed("BIMBOA", "DIVIDEND", null)));
+    when(store.series(new PriceListing("MX", "BIMBOA", "MXN", "XMEX"), LocalDate.of(2026, 8, 22)))
+        .thenReturn(
+            List.of(
+                new PricePoint(Instant.parse("2026-08-28T00:00:00Z"), new BigDecimal("58.87"))));
+
+    AssetHoldingsHistoryResponse response =
+        withStore.getAssetHoldingsHistory(userId, "BIMBOA", "3M");
+
+    assertThat(response.series())
+        .containsExactly(new TimeValuePoint(1787875200L, new BigDecimal("883.05")));
+    Mockito.verifyNoInteractions(marketPriceHistoryPort);
+  }
+
+  @Test
+  void usIntradayKeepsTheProviderChain() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "WETO"))
+        .thenReturn(List.of(listed("WETO", "BUY", "XNAS")));
+
+    withStore(store).getAssetHoldingsHistory(userId, "WETO", "1D");
+
+    verify(marketPriceHistoryPort).getPriceHistory(AssetType.STOCK, "WETO", "1D");
+    Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
+  void symbolBoughtInBothMarketsKeepsTheProviderChain() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "NVDA"))
+        .thenReturn(List.of(listed("NVDA", "BUY", "XMEX"), listed("NVDA", "BUY", "XNAS")));
+
+    withStore(store).getAssetHoldingsHistory(userId, "NVDA", "3M");
+
+    verify(marketPriceHistoryPort).getPriceHistory(AssetType.STOCK, "NVDA", "3M");
+    Mockito.verifyNoInteractions(store);
+  }
+
+  @Test
+  void storeFailureFallsBackToTheProviderChain() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "WETO"))
+        .thenReturn(List.of(listed("WETO", "BUY", "XNAS")));
+    when(store.series(any(), any())).thenThrow(new IllegalStateException("db"));
+
+    withStore(store).getAssetHoldingsHistory(userId, "WETO", "3M");
+
+    verify(marketPriceHistoryPort).getPriceHistory(AssetType.STOCK, "WETO", "3M");
+  }
+
+  private GetAssetHoldingsHistoryService withStore(DailyPriceHistoryStore store) {
+    return new GetAssetHoldingsHistoryService(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        symbol -> List.of(),
+        Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC),
+        store);
+  }
+
+  private PortfolioTransactionSnapshot listed(String symbol, String type, String mic) {
+    BigDecimal quantity = "DIVIDEND".equals(type) ? BigDecimal.ZERO : new BigDecimal("15");
+    return new PortfolioTransactionSnapshot(
+        symbol,
+        "STOCK",
+        type,
+        null,
+        quantity,
+        quantity.multiply(new BigDecimal("59.18")),
+        new BigDecimal("59.18"),
+        BigDecimal.ZERO,
+        null,
+        OffsetDateTime.parse("2026-08-28T20:00:00Z"),
+        "XMEX".equals(mic) ? "MXN" : "USD",
+        null,
+        null,
+        null,
+        null,
+        mic);
   }
 
   private PortfolioTransactionSnapshot snapshot(

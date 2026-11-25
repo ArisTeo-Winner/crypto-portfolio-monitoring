@@ -269,4 +269,26 @@ class MassiveCredentialsIT {
         .isNotNull()
         .containsKey("results");
   }
+
+  /** El almacén de ADR-0034 pide barras diarias sin ajustar ({@code adjusted=false}). */
+  @Test
+  void rawDailyClosesForTheStoreMatchTheContract() {
+    String apiKey = System.getenv("MASSIVE_API_KEY");
+    String baseUrl = System.getenv("API_MASSIVE_BASE_URL");
+    Assumptions.assumeTrue(
+        StringUtils.hasText(apiKey) && StringUtils.hasText(baseUrl),
+        "MASSIVE_API_KEY/API_MASSIVE_BASE_URL no configurados; se omite la validacion real");
+    com.mx.cryptomonitor.portfolio.infrastructure.outbound.marketdata.MassiveDailyCloseProvider
+        provider =
+            new com.mx.cryptomonitor.portfolio.infrastructure.outbound.marketdata
+                .MassiveDailyCloseProvider(WebClient.builder(), baseUrl, apiKey);
+    LocalDate to = LocalDate.now(ZoneOffset.UTC);
+
+    var closes = provider.fetchDailyCloses("US", "AAPL", to.minusDays(14), to);
+
+    assertThat(closes)
+        .as("Massive /v2/aggs adjusted=false sin barras diarias de AAPL en dos semanas")
+        .isNotEmpty()
+        .allSatisfy(c -> assertThat(c.close().signum()).isPositive());
+  }
 }

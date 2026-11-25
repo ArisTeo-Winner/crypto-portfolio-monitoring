@@ -4,8 +4,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,6 +40,7 @@ public class CachedFxRateHistoryAdapter implements FxRateHistoryPort {
   private static final int COVERAGE_LOOKBACK_DAYS = 4;
   // Ventana a traer del proveedor ante un miss (cubre feriados largos).
   private static final int FETCH_LOOKBACK_DAYS = 10;
+  private static final int RANGE_GAP_DAYS = 6;
 
   private final FxRateDailyRepository fxRateDailyRepository;
   private final UsdMxnFxRateHistoryProviderPort fxRateHistoryProvider;
@@ -54,6 +57,48 @@ public class CachedFxRateHistoryAdapter implements FxRateHistoryPort {
             .findFirstByTickerAndRateDateLessThanEqualOrderByRateDateDesc(USD_MXN_TICKER, date)
             .map(FxRateDailyEntity::getRate);
     return historical.or(fxRatePort::usdMxnRate);
+  }
+
+  /**
+   * Una sola lectura de {@code fx_rate_daily} y, si al rango le faltan días hábiles, una sola
+   * descarga a Banxico: convertir una serie diaria día por día podía disparar decenas de descargas.
+   */
+  @Override
+  public NavigableMap<LocalDate, BigDecimal> usdMxnRatesBetween(LocalDate from, LocalDate to) {
+    if (from == null || to == null || from.isAfter(to)) {
+      return new TreeMap<>();
+    }
+    LocalDate start = from.minusDays(FETCH_LOOKBACK_DAYS);
+    List<FxRateDailyEntity> stored =
+        fxRateDailyRepository.findByTickerAndRateDateBetween(USD_MXN_TICKER, start, to);
+    if (hasGaps(stored, start, to)) {
+      try {
+        persistMissing(fxRateHistoryProvider.fetchUsdMxnRates(start, to));
+        stored = fxRateDailyRepository.findByTickerAndRateDateBetween(USD_MXN_TICKER, start, to);
+      } catch (RuntimeException ex) {
+        log.warn("No se pudo traer el historico USD/MXN de {} a {}; se usa lo cacheado", from, to);
+      }
+    }
+    NavigableMap<LocalDate, BigDecimal> rates = new TreeMap<>();
+    stored.forEach(row -> rates.put(row.getRateDate(), row.getRate()));
+    return rates;
+  }
+
+  // Más de 6 días sin FIX es un tramo que nunca se descargó; Semana Santa deja 5 (miércoles a
+  // lunes) y no debe volver a pedirse en cada consulta.
+  private static boolean hasGaps(List<FxRateDailyEntity> stored, LocalDate from, LocalDate to) {
+    if (stored.isEmpty()) {
+      return true;
+    }
+    List<LocalDate> dates = stored.stream().map(FxRateDailyEntity::getRateDate).sorted().toList();
+    LocalDate previous = from.minusDays(1);
+    for (LocalDate date : dates) {
+      if (previous.plusDays(RANGE_GAP_DAYS).isBefore(date)) {
+        return true;
+      }
+      previous = date;
+    }
+    return previous.plusDays(RANGE_GAP_DAYS).isBefore(to);
   }
 
   private void ensureCovered(LocalDate date) {

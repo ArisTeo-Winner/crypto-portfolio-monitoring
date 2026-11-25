@@ -103,7 +103,10 @@ public class DataBursatilAdapter implements BmvMarketDataPort {
         .map(root -> extractQuotes(root, bolsaKey));
   }
 
-  /** /v2/historicos — precios historicos de una emisora en un rango de fechas. */
+  /**
+   * /v2/historicos — precios historicos de una emisora en un rango de fechas. Los parametros se
+   * llaman {@code inicio} y {@code final}; con otro nombre DataBursatil responde 400.
+   */
   @Override
   public Mono<Map<LocalDate, BmvHistoricalPoint>> getHistory(
       String symbol, LocalDate inicio, LocalDate finalDate) {
@@ -115,8 +118,8 @@ public class DataBursatilAdapter implements BmvMarketDataPort {
                         uriBuilder
                             .path("/v2/historicos")
                             .queryParam("emisora_serie", symbol)
-                            .queryParam("fecha_inicio", inicio)
-                            .queryParam("fecha_final", finalDate)
+                            .queryParam("inicio", inicio)
+                            .queryParam("final", finalDate)
                             .queryParam("token", token)
                             .build())
                 .retrieve(),

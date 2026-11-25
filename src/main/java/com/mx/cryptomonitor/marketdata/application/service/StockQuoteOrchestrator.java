@@ -192,7 +192,12 @@ public class StockQuoteOrchestrator implements MarketDataProvider {
     }
 
     Optional<ClosedWindow> window = closedWindow();
-    Optional<StockQuote> official = window.flatMap(w -> confirmedClose(key, w));
+    // El cierre oficial se pide pasado el margen (settle-delay), igual que el de la cadena: justo
+    // después de la campana un proveedor puede dar la fecha de la sesión con un precio provisional
+    // (WETO 2026-11-20: Twelve Data /eod dio 0.3132 a las 16:03 ET; el cierre fue 0.1584) y
+    // quedaría congelado hasta la siguiente apertura.
+    Optional<StockQuote> official =
+        window.filter(ClosedWindow::settled).flatMap(w -> confirmedClose(key, w));
     if (official.isPresent()) {
       quoteStore.saveLast(key, official.get());
       quoteStore.hold(key, official.get(), HeldQuoteSource.OFFICIAL_EOD, window.get().opensAt());

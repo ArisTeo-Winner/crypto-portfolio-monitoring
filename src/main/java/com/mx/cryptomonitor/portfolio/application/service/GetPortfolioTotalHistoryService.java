@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -11,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -38,6 +40,7 @@ import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAccountingTransactio
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAssetHistoryInput;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioHistoryResult;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
+import com.mx.cryptomonitor.portfolio.domain.model.Resolution;
 import com.mx.cryptomonitor.portfolio.domain.model.ReturnMetrics;
 import com.mx.cryptomonitor.portfolio.domain.model.TimeValuePoint;
 
@@ -63,6 +66,8 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   private final TwrEngine twrEngine;
   private final MwrEngine mwrEngine;
   private final FixedIncomeSeriesBuilder fixedIncomeSeriesBuilder;
+  // ADR-0034 F2: null mientras el almacén esté apagado; el total sigue con la cadena de siempre.
+  private final DailyPriceHistoryStore dailyPriceStore;
 
   @org.springframework.beans.factory.annotation.Autowired
   public GetPortfolioTotalHistoryService(
@@ -70,7 +75,40 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       MarketPriceHistoryPort marketPriceHistoryPort,
       PortfolioAssetUniversePort portfolioAssetUniversePort,
       FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort,
+      org.springframework.beans.factory.ObjectProvider<DailyPriceHistoryStore> dailyPriceStore) {
+    this(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        stockSplitPort,
+        dailyPriceStore.getIfAvailable());
+  }
+
+  public GetPortfolioTotalHistoryService(
+      TransactionHistoryPort transactionHistoryPort,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      PortfolioAssetUniversePort portfolioAssetUniversePort,
+      FxRateHistoryPort fxRateHistoryPort,
       StockSplitPort stockSplitPort) {
+    this(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        stockSplitPort,
+        (DailyPriceHistoryStore) null);
+  }
+
+  public GetPortfolioTotalHistoryService(
+      TransactionHistoryPort transactionHistoryPort,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      PortfolioAssetUniversePort portfolioAssetUniversePort,
+      FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort,
+      DailyPriceHistoryStore dailyPriceStore) {
+    this.dailyPriceStore = dailyPriceStore;
     this.transactionHistoryPort = transactionHistoryPort;
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.portfolioAssetUniversePort = portfolioAssetUniversePort;
@@ -274,10 +312,16 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       List<String> unavailableSymbols,
       Map<String, List<StockSplitData>> splitsBySymbol) {
     List<PricePoint> prices;
+    Optional<List<PricePoint>> stored =
+        FixedIncomeSeriesBuilder.isAccrualValued(identity.assetType())
+            ? Optional.empty()
+            : storedInUsd(identity, snapshots, chartResolution);
     if (FixedIncomeSeriesBuilder.isAccrualValued(identity.assetType())) {
       // Renta fija a descuento: valuación por devengo determinista, sin proveedor de mercado.
       prices =
           fixedIncomeSeriesBuilder.build(snapshots, chartResolution.start(), chartResolution.end());
+    } else if (stored.isPresent()) {
+      prices = stored.get();
     } else {
       try {
         prices =
@@ -304,6 +348,38 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
             .map(snapshot -> toAccountingTransaction(snapshot, splitsBySymbol))
             .toList(),
         new HistoricalPriceSeries(identity.assetType(), identity.symbol(), prices));
+  }
+
+  /**
+   * ADR-0034 F2: acciones y ETF de un solo mercado salen del almacén de cierres, ya en dólares (las
+   * de la BMV con el FIX de cada día). El intradía de EUA y lo demás sigue con la cadena; en la BMV
+   * no hay intradía, así que 1D usa los últimos cierres. Vacío = usar la cadena.
+   */
+  private Optional<List<PricePoint>> storedInUsd(
+      AssetIdentity identity,
+      List<PortfolioTransactionSnapshot> snapshots,
+      ChartResolution chartResolution) {
+    if (dailyPriceStore == null) {
+      return Optional.empty();
+    }
+    Optional<PriceListing> listing =
+        PriceListing.of(identity.symbol(), identity.assetType(), snapshots);
+    if (listing.isEmpty()
+        || (!PriceListing.MX.equals(listing.get().market())
+            && chartResolution.toAggregationResolution() != Resolution.DAILY)) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(
+          dailyPriceStore.seriesInUsd(
+              listing.get(), chartResolution.start().atZone(ZoneOffset.UTC).toLocalDate()));
+    } catch (RuntimeException ex) {
+      log.warn(
+          "Almacen de cierres no disponible para {}; se usa la cadena de proveedores: {}",
+          identity.symbol(),
+          ex.getClass().getSimpleName());
+      return Optional.empty();
+    }
   }
 
   private PortfolioAccountingTransaction toAccountingTransaction(

@@ -12,9 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -37,7 +37,17 @@ class NoContractBreakTest {
   @Mock PortfolioAssetUniversePort portfolioAssetUniversePort;
   @Mock FxRateHistoryPort fxRateHistoryPort;
 
-  @InjectMocks GetPortfolioTotalHistoryService service;
+  private GetPortfolioTotalHistoryService service;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new GetPortfolioTotalHistoryService(
+            transactionHistoryPort,
+            marketPriceHistoryPort,
+            portfolioAssetUniversePort,
+            fxRateHistoryPort);
+  }
 
   @Test
   void seriesPointsHaveTimeAndValue() {

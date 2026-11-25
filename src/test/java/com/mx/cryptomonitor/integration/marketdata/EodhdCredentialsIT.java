@@ -271,10 +271,10 @@ class EodhdCredentialsIT {
         .as("EODHD /api/eod/" + symbol + " fila sin 'date'. Detalle: " + last)
         .isNotNull();
 
-    Object close =
-        last.get("adjusted_close") != null ? last.get("adjusted_close") : last.get("close");
+    // ADR-0034: el almacén de cierres guarda el campo crudo 'close', no 'adjusted_close'.
+    Object close = last.get("close");
     assertThat(close)
-        .as("EODHD /api/eod/" + symbol + " fila sin 'close'/'adjusted_close'. Detalle: " + last)
+        .as("EODHD /api/eod/" + symbol + " fila sin 'close' crudo. Detalle: " + last)
         .isNotNull();
 
     String rawClose = String.valueOf(close).trim();

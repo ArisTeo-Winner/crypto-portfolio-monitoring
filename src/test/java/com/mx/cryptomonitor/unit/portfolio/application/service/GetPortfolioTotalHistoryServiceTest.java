@@ -23,7 +23,9 @@ import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioAssetUnivers
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioAssetUniversePort.PortfolioAssetReference;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.service.DailyPriceHistoryStore;
 import com.mx.cryptomonitor.portfolio.application.service.GetPortfolioTotalHistoryService;
+import com.mx.cryptomonitor.portfolio.application.service.PriceListing;
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataServerException;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
@@ -217,5 +219,76 @@ class GetPortfolioTotalHistoryServiceTest {
             .max(BigDecimal::compareTo)
             .orElseThrow();
     assertThat(maxValue).isEqualByComparingTo("50.00");
+  }
+
+  /** ADR-0034 F2: BIMBOA, comprada en la BMV, entra al total en dólares desde el almacén. */
+  @Test
+  void bmvPositionEntersTheTotalInDollarsFromTheDailyStore() {
+    DailyPriceHistoryStore store = org.mockito.Mockito.mock(DailyPriceHistoryStore.class);
+    GetPortfolioTotalHistoryService withStore =
+        new GetPortfolioTotalHistoryService(
+            transactionHistoryPort,
+            marketPriceHistoryPort,
+            portfolioAssetUniversePort,
+            fxRateHistoryPort,
+            symbol -> List.of(),
+            store);
+    UUID userId = UUID.randomUUID();
+    Instant buyDay =
+        Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS).minusSeconds(10 * 86400L);
+    when(transactionHistoryPort.getTransactionsByUser(userId))
+        .thenReturn(List.of(bmvBuy("BIMBOA", buyDay, "XMEX")));
+    when(portfolioAssetUniversePort.getAssetsByUser(userId)).thenReturn(List.of());
+    when(store.seriesInUsd(eq(new PriceListing("MX", "BIMBOA", "MXN", "XMEX")), any()))
+        .thenReturn(
+            List.of(new PricePoint(buyDay.plusSeconds(86400L), new BigDecimal("3.77336670"))));
+
+    PortfolioHistoryResult result = withStore.getTotalHistory(userId, "1M", "STOCK");
+
+    // 15 títulos × 71.78 MXN / 19.0228 = 56.60 USD.
+    assertThat(result.series())
+        .anySatisfy(p -> assertThat(p.value()).isEqualByComparingTo("56.60"));
+    org.mockito.Mockito.verifyNoInteractions(marketPriceHistoryPort);
+  }
+
+  @Test
+  void withoutStoreTheTotalKeepsTheProviderChain() {
+    UUID userId = UUID.randomUUID();
+    Instant buyDay =
+        Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS).minusSeconds(10 * 86400L);
+    when(transactionHistoryPort.getTransactionsByUser(userId))
+        .thenReturn(List.of(bmvBuy("WETO", buyDay, "XNAS")));
+    when(portfolioAssetUniversePort.getAssetsByUser(userId)).thenReturn(List.of());
+    when(marketPriceHistoryPort.getPriceHistory(
+            eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class)))
+        .thenReturn(List.of());
+
+    service.getTotalHistory(userId, "1M", "STOCK");
+
+    org.mockito.Mockito.verify(marketPriceHistoryPort)
+        .getPriceHistory(eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class));
+  }
+
+  private static PortfolioTransactionSnapshot bmvBuy(String symbol, Instant day, String mic) {
+    boolean bmv = "XMEX".equals(mic);
+    BigDecimal price = new BigDecimal(bmv ? "59.18" : "0.11");
+    BigDecimal quantity = new BigDecimal("15");
+    return new PortfolioTransactionSnapshot(
+        symbol,
+        "STOCK",
+        "BUY",
+        null,
+        quantity,
+        quantity.multiply(price),
+        price,
+        BigDecimal.ZERO,
+        null,
+        OffsetDateTime.ofInstant(day, ZoneOffset.UTC),
+        bmv ? "MXN" : "USD",
+        null,
+        null,
+        null,
+        null,
+        mic);
   }
 }

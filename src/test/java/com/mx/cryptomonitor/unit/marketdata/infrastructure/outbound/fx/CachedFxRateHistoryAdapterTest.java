@@ -100,4 +100,46 @@ class CachedFxRateHistoryAdapterTest {
 
     assertThat(rate).contains(new BigDecimal("17.5147"));
   }
+
+  /** ADR-0034 F2: una serie diaria se convierte con una sola lectura, sin descargas día por día. */
+  @Test
+  void coveredRangeIsReadOnceWithoutAskingBanxico() {
+    LocalDate from = LocalDate.of(2026, 11, 16);
+    LocalDate to = LocalDate.of(2026, 11, 20);
+    when(fxRateDailyRepository.findByTickerAndRateDateBetween(
+            USD_MXN_TICKER, from.minusDays(10), to))
+        .thenReturn(
+            List.of(
+                entity(LocalDate.of(2026, 11, 6), "18.40"),
+                entity(LocalDate.of(2026, 11, 10), "18.45"),
+                entity(LocalDate.of(2026, 11, 13), "18.50"),
+                entity(LocalDate.of(2026, 11, 18), "18.6723"),
+                entity(LocalDate.of(2026, 11, 20), "19.0228")));
+
+    var rates = adapter.usdMxnRatesBetween(from, to);
+
+    assertThat(rates.floorEntry(LocalDate.of(2026, 11, 16)).getValue())
+        .isEqualByComparingTo("18.50");
+    assertThat(rates.get(LocalDate.of(2026, 11, 20))).isEqualByComparingTo("19.0228");
+    verifyNoInteractions(fxRateHistoryProvider);
+  }
+
+  @Test
+  void rangeWithAGapIsDownloadedOnceAndPersisted() {
+    LocalDate from = LocalDate.of(2024, 6, 3);
+    LocalDate to = LocalDate.of(2024, 6, 28);
+    when(fxRateDailyRepository.findByTickerAndRateDateBetween(eq(USD_MXN_TICKER), any(), any()))
+        .thenReturn(List.of())
+        .thenReturn(List.of())
+        .thenReturn(List.of(entity(LocalDate.of(2024, 6, 3), "17.50")));
+    when(fxRateHistoryProvider.fetchUsdMxnRates(from.minusDays(10), to))
+        .thenReturn(java.util.Map.of(LocalDate.of(2024, 6, 3), new BigDecimal("17.50")));
+
+    var rates = adapter.usdMxnRatesBetween(from, to);
+
+    assertThat(rates).containsKey(LocalDate.of(2024, 6, 3));
+    org.mockito.Mockito.verify(fxRateHistoryProvider, org.mockito.Mockito.times(1))
+        .fetchUsdMxnRates(any(), any());
+    org.mockito.Mockito.verify(fxRateDailyRepository).saveAll(any());
+  }
 }

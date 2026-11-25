@@ -3,9 +3,12 @@ package com.mx.cryptomonitor.portfolio.application.service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -26,9 +29,13 @@ import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolutionStrategy;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAccountingTransaction;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
+import com.mx.cryptomonitor.portfolio.domain.model.Resolution;
 import com.mx.cryptomonitor.portfolio.domain.model.TimeValuePoint;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Service
+@Slf4j
 public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUseCase {
 
   private static final int COST_SCALE = 8;
@@ -42,8 +49,23 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
   private final ChartResolutionStrategy chartResolutionStrategy;
   private final FixedIncomeSeriesBuilder fixedIncomeSeriesBuilder;
   private final Clock clock;
+  // ADR-0034: null mientras el almacén esté apagado; la gráfica sigue con la cadena de siempre.
+  private final DailyPriceHistoryStore dailyPriceStore;
 
   @Autowired
+  public GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      ObjectProvider<DailyPriceHistoryStore> dailyPriceStore) {
+    this(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        stockSplitPort,
+        Clock.systemUTC(),
+        dailyPriceStore.getIfAvailable());
+  }
+
   public GetAssetHoldingsHistoryService(
       MarketPriceHistoryPort marketPriceHistoryPort,
       AssetTransactionHistoryPort assetTransactionHistoryPort,
@@ -69,6 +91,15 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
       AssetTransactionHistoryPort assetTransactionHistoryPort,
       StockSplitPort stockSplitPort,
       Clock clock) {
+    this(marketPriceHistoryPort, assetTransactionHistoryPort, stockSplitPort, clock, null);
+  }
+
+  public GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      Clock clock,
+      DailyPriceHistoryStore dailyPriceStore) {
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.assetTransactionHistoryPort = assetTransactionHistoryPort;
     this.stockSplitPort = stockSplitPort;
@@ -77,6 +108,7 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
     this.chartResolutionStrategy = new ChartResolutionStrategy();
     this.fixedIncomeSeriesBuilder = new FixedIncomeSeriesBuilder();
     this.clock = clock;
+    this.dailyPriceStore = dailyPriceStore;
   }
 
   @Override
@@ -95,7 +127,7 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
     List<PricePoint> prices =
         FixedIncomeSeriesBuilder.isAccrualValued(assetType)
             ? fixedIncomeSeriesBuilder.build(snapshots, start, end)
-            : fetchPrices(assetType, symbol, parsedRange, start, end);
+            : storedOrFetched(assetType, symbol, snapshots, parsedRange, start, end);
     // Un solo simbolo: resolver splitsFor(symbol) una vez y reutilizar en serie y markers.
     List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits =
         SplitFactors.splitsOf(stockSplitPort, symbol);
@@ -110,6 +142,36 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
     }
 
     return new AssetHoldingsHistoryResponse(series, markers(snapshots, splits));
+  }
+
+  /**
+   * Acciones y ETF de un solo mercado salen del almacén de cierres diarios (ADR-0034 rev. 2), en la
+   * moneda de su mercado. El intradía de EUA (1D) y lo que el almacén no cubre sigue con la cadena
+   * de siempre; en la BMV no hay intradía, así que 1D muestra los últimos cierres.
+   */
+  private List<PricePoint> storedOrFetched(
+      AssetType assetType,
+      String symbol,
+      List<PortfolioTransactionSnapshot> snapshots,
+      HoldingsHistoryRange range,
+      Instant start,
+      Instant end) {
+    if (dailyPriceStore != null) {
+      Optional<PriceListing> listing = PriceListing.of(symbol, assetType, snapshots);
+      if (listing.isPresent()
+          && (PriceListing.MX.equals(listing.get().market())
+              || range.resolution() != Resolution.INTRADAY)) {
+        try {
+          return dailyPriceStore.series(listing.get(), start.atZone(ZoneOffset.UTC).toLocalDate());
+        } catch (RuntimeException ex) {
+          log.warn(
+              "Almacen de cierres no disponible para {}; se usa la cadena de proveedores: {}",
+              symbol,
+              ex.getClass().getSimpleName());
+        }
+      }
+    }
+    return fetchPrices(assetType, symbol, range, start, end);
   }
 
   private List<PricePoint> fetchPrices(

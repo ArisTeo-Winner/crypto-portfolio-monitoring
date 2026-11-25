@@ -97,7 +97,6 @@ class StockQuoteOrchestratorUnknownSymbolTest {
             Optional.of(
                 new ClosedWindow(
                     LocalDate.of(2026, 11, 18), Instant.parse("2026-11-19T14:30:00Z"), false)));
-    when(officialClose.find("CETES91")).thenReturn(Optional.empty());
     when(provider.getLatest("CETES91"))
         .thenThrow(new AlphaVantageInvalidSymbolException("Invalid API call"));
 

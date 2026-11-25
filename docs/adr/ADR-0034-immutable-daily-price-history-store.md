@@ -1,6 +1,6 @@
 # ADR-0034: Almacén permanente de velas diarias con cobertura incremental por activo
 
-**Status:** Proposed
+**Status:** Proposed (revisión 2, 2026-11-22: incluye la BMV en pesos; ver "Revisión 2")
 **Date:** 2026-11-16
 **Deciders:** Aristeo (owner)
 **Módulo:** `portfolio` (cadena de histórico `CachedMarketPriceHistoryAdapter` + `MarketPriceHistoryProvider`), con dos puertos de `marketdata` (calendario y splits).
@@ -237,6 +237,83 @@ La llave primaria de `daily_price_bar` ya sirve para la lectura por rango; no ha
 
 - **Fase 1:** velas diarias de STOCK, ETF e INDEX en USD.
 - **Fuera de la Fase 1:** velas intradía (rango 1D), cripto, BMV/MXN, OHLC y volumen.
+- **Revisión 2:** la BMV/MXN entra a la Fase 1 (ver abajo).
+
+## Revisión 2 — EUA y México (2026-11-22)
+
+El owner pidió el almacén para acciones de EUA y de México a la vez. Cambios sobre la decisión original:
+
+**R1 — La llave incluye el mercado.** `(market, symbol, bar_date)`, con `market` = `US` o `MX`, deducido de la bolsa de la posición (XNAS/XNYS → `US`; XMEX → `MX`). NVDA comprada en NASDAQ y NVDA* del SIC son series distintas: una en dólares y otra en pesos. Resuelve la consecuencia "la llave no distingue mercado ni moneda".
+
+```sql
+CREATE TABLE daily_price_bar (
+    market      VARCHAR(4)     NOT NULL,   -- US | MX
+    symbol      VARCHAR(30)    NOT NULL,   -- ticker sin sufijo (BIMBOA, NVDA)
+    bar_date    DATE           NOT NULL,
+    close       NUMERIC(20, 8) NOT NULL,   -- cierre crudo, en la moneda del mercado
+    currency    VARCHAR(3)     NOT NULL,   -- USD | MXN
+    provider    VARCHAR(40)    NOT NULL,
+    fetched_at  TIMESTAMPTZ    NOT NULL,
+    PRIMARY KEY (market, symbol, bar_date)
+);
+CREATE TABLE daily_price_coverage (
+    market        VARCHAR(4)  NOT NULL,
+    symbol        VARCHAR(30) NOT NULL,
+    covered_from  DATE        NOT NULL,
+    covered_to    DATE        NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL,
+    version       BIGINT      NOT NULL,
+    PRIMARY KEY (market, symbol)
+);
+```
+
+**R2 — Proveedores por mercado y qué precio entregan** (verificado el 2026-11-22):
+
+| Mercado | Orden | Proveedor | Precio | Evidencia |
+|---|---|---|---|---|
+| US | 1 | EODHD `/api/eod` campo `close` | Crudo | Documentación de EODHD: `close` crudo, `adjusted_close` ajustado por splits y dividendos |
+| US | 2 | Massive con `adjusted=false` | Crudo | Parámetro documentado |
+| US | 3 | AlphaVantage `TIME_SERIES_DAILY`, `4. close` | Crudo | Por confirmar en su `CredentialsIT` |
+| US | — | TwelveData | No se guarda | Solo `outputsize` y ajuste sin confirmar: se sirve como hoy |
+| MX | 1 | DataBursatil `/v2/historicos` (`inicio`, `final`) | **Ajustado por split, no por dividendos** | NVDA* 2024-06-07 = 2,207.68 y 2024-06-10 = 2,230.27, sin el salto de 10×; BIMBOA sin ajuste alrededor de sus dividendos de mayo de 2025 y 2026 |
+| MX | 2 | EODHD `{ticker}.MX`, campo `close` | Crudo | Mismo contrato que US |
+
+En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local no (`BIMBOA`, `MELIN`).
+
+**R3 — D2 se mantiene: siempre se guarda crudo.** Un proveedor declara si entrega precio crudo o ajustado por split. Lo ajustado se convierte al escribir: crudo = ajustado × producto de los splits posteriores a la fecha (`StockSplitPort` con el ticker base: `NVDA*` → `NVDA`). Al leer se aplica D7 igual para los dos mercados.
+
+**R4 — Calendario por mercado.** "Última sesión terminada" (D1) usa NYSE para `US` y BMV para `MX`, con la lógica de [[ADR-0033]]. Los festivos de la BMV existen para 2026 y 2027 ([[ADR-0040]] F4); para fechas pasadas solo importa la sesión más reciente.
+
+**R5 — Punto de hoy (D8) por mercado.** `US`: `MarketDataProvider.getLatest`. `MX`: `ListingQuotePort` con XMEX (DataBursatil, la cotización que ya valúa la posición).
+
+**R6 — Monedas.** La gráfica de una posición sale en la moneda de su mercado: pesos para la BMV, dólares para EUA ([[ADR-0032]]). La gráfica total del portafolio suma en dólares; las series de `MX` se convierten con el FIX de cada día (`fx_rate_daily`, [[ADR-0009]]). Sin esa conversión una posición de la BMV no puede entrar al total.
+
+**R7 — `bmv_price_history` queda como está.** Sirve al endpoint `/marketdata/bmv/historical`; la gráfica deja de depender de ella. Se retira cuando nada la use.
+
+**Límites conocidos de la revisión 2:**
+- Los splits de emisoras locales de la BMV no están en `StockSplitPort`. Un split futuro de una emisora local dejaría un salto hasta un restablecimiento manual (D14).
+- Pasar de `adjusted_close` a `close` en EODHD sube el histórico de las emisoras que pagan dividendos. Es la corrección de [[ADR-0011]] y se valida con KO antes de desplegar (Action Item 3).
+
+**Fases de la revisión 2:**
+- **F1:** tablas, almacén, calendario y proveedores de los dos mercados; gráfica por activo con punto de hoy.
+- **F2:** gráfica total con las series de `MX` convertidas a dólares con el FIX diario.
+- **F3:** precarga al registrar una compra (el evento necesita moneda y bolsa), restablecimiento admin y tarea opcional tras el cierre (NYSE 18:00 Nueva York; BMV 16:00 Ciudad de México).
+
+**Implementación de F1 (2026-11-23, sin commit, pendiente de compilar y probar por el owner):**
+- [x] Migración `V2026_11_22_01__daily_price_store.sql` (checksum registrado) y entidades `DailyPriceBarEntity`/`DailyPriceCoverageEntity` con sus repositorios.
+- [x] `TradingSessionQueryPort` (`marketdata`): última sesión terminada y "hoy hay sesión" por mercado.
+- [x] `DailyCloseProvider` (`portfolio`) con cuatro implementaciones en orden: DataBursatil (MX, ajustado por split), EODHD `close` (US y MX), Massive `adjusted=false` (US), AlphaVantage `4. close` (US).
+- [x] `DailyPriceHistoryStore` + `DailyPriceStoreWriter`: D3 a D9 y D13 (tramos faltantes, crudo al guardar, splits al leer, precio de hoy, candado por símbolo, cobertura atómica).
+- [x] Gráfica por activo (`GetAssetHoldingsHistoryService`): acciones y ETF de un solo mercado salen del almacén; el intradía de EUA y lo demás sigue con la cadena anterior. Se apaga con `PRICE_HISTORY_STORE_ENABLED=false`.
+- [x] DataBursatil `/v2/historicos` usaba `fecha_inicio`/`fecha_final` y respondía 400: ahora `inicio`/`final`.
+- [x] Pruebas unitarias (almacén, calendario, DataBursatil, EODHD crudo, enrutamiento) y `*CredentialsIT` de DataBursatil, EODHD y Massive.
+- [ ] Métrica `store{outcome}` (Action Item 15) y comparación con KO (Action Item 3), pendientes.
+
+**Implementación de F2 (2026-11-23, sin commit, pendiente de compilar y probar por el owner):**
+- [x] `GetPortfolioTotalHistoryService`: acciones y ETF de un solo mercado salen del almacén ya en dólares; el intradía de EUA, los símbolos de dos mercados y los demás tipos siguen con la cadena.
+- [x] `DailyPriceHistoryStore.seriesInUsd`: cada cierre de la BMV ÷ FIX de su día (`floorEntry`: fin de semana o feriado toma el anterior); un día sin tipo de cambio se omite.
+- [x] `FxRateHistoryPort.usdMxnRatesBetween`: una lectura de `fx_rate_daily` por serie y, si faltan días hábiles (hueco de más de 6 días), una sola descarga a Banxico. Antes, convertir día por día podía disparar decenas de descargas.
+- [x] Pruebas: conversión con FIX reales (19.0270 y 19.0228), día sin tipo de cambio, rango cubierto sin descarga, rango con hueco con una descarga, BIMBOA en el total = 56.60 USD.
 
 ## Options Considered
 

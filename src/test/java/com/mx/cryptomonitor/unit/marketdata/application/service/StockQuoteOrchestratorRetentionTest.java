@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.unit.marketdata.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -98,7 +99,7 @@ class StockQuoteOrchestratorRetentionTest {
     StockQuote official =
         new StockQuote(new BigDecimal("356.26999"), NOW, "twelvedata-eod", FRIDAY);
     when(policy.closedWindow(Market.US_EQUITY))
-        .thenReturn(Optional.of(new ClosedWindow(FRIDAY, MONDAY_OPEN, false)));
+        .thenReturn(Optional.of(new ClosedWindow(FRIDAY, MONDAY_OPEN, true)));
     when(officialClose.find("AAPL")).thenReturn(Optional.of(official));
 
     assertThat(orchestrator.getLatest("AAPL")).contains(new BigDecimal("356.26999"));
@@ -112,7 +113,7 @@ class StockQuoteOrchestratorRetentionTest {
   @Test
   void officialCloseOfAPreviousSessionIsNotHeld() {
     when(policy.closedWindow(Market.US_EQUITY))
-        .thenReturn(Optional.of(new ClosedWindow(FRIDAY, MONDAY_OPEN, false)));
+        .thenReturn(Optional.of(new ClosedWindow(FRIDAY, MONDAY_OPEN, true)));
     when(officialClose.find("AAPL"))
         .thenReturn(
             Optional.of(
@@ -122,7 +123,27 @@ class StockQuoteOrchestratorRetentionTest {
 
     assertThat(orchestrator.getLatest("AAPL")).contains(CHAIN_PRICE);
 
+    verify(quoteStore, never()).hold(any(), any(), eq(HeldQuoteSource.OFFICIAL_EOD), any());
+    verify(quoteStore)
+        .hold(
+            "AAPL",
+            new StockQuote(CHAIN_PRICE, NOW, "eodhd", null),
+            HeldQuoteSource.SETTLED_CHAIN,
+            MONDAY_OPEN);
+  }
+
+  /** WETO 2026-11-20: a las 16:03 ET Twelve Data /eod dio la fecha del día con 0.3132. */
+  @Test
+  void rightAfterTheBellTheOfficialCloseIsNotAskedAndNothingIsHeld() {
+    when(policy.closedWindow(Market.US_EQUITY))
+        .thenReturn(Optional.of(new ClosedWindow(FRIDAY, MONDAY_OPEN, false)));
+    when(provider.getLatest("AAPL")).thenReturn(Optional.of(CHAIN_PRICE));
+
+    assertThat(orchestrator.getLatest("AAPL")).contains(CHAIN_PRICE);
+
+    verify(officialClose, never()).find(any());
     verify(quoteStore, never()).hold(any(), any(), any(), any());
+    verify(quoteStore).saveLast("AAPL", new StockQuote(CHAIN_PRICE, NOW, "eodhd", null));
   }
 
   @Test

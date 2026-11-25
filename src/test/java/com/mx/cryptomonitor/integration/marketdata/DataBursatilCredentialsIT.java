@@ -61,6 +61,42 @@ class DataBursatilCredentialsIT {
         .isNotEmpty();
   }
 
+  /**
+   * /v2/historicos alimenta el almacén de cierres de la BMV (ADR-0034 rev. 2). Valida los nombres
+   * de los parámetros (inicio/final) y el asterisco de un valor del SIC.
+   */
+  @Test
+  void historicalClosesCoverLocalIssuersAndSicListings() {
+    String token = System.getenv("DATABURSATIL_TOKEN");
+    Assumptions.assumeTrue(
+        StringUtils.hasText(token),
+        "DATABURSATIL_TOKEN no esta configurado en el entorno, se omite la validacion contra la"
+            + " API real");
+
+    String baseUrl = System.getenv("DATABURSATIL_BASE_URL");
+    if (!StringUtils.hasText(baseUrl)) {
+      baseUrl = "https://api.databursatil.com";
+    }
+    DataBursatilAdapter adapter =
+        new DataBursatilAdapter(
+            WebClient.builder().baseUrl(baseUrl).build(),
+            new DataBursatilProperties(baseUrl, token));
+    java.time.LocalDate to = java.time.LocalDate.now();
+    java.time.LocalDate from = to.minusDays(14);
+
+    for (String emisoraSerie : List.of("BIMBOA", "NVDA*")) {
+      Map<java.time.LocalDate, com.mx.cryptomonitor.marketdata.domain.model.BmvHistoricalPoint>
+          closes =
+              adapter.getHistory(emisoraSerie, from, to).block(Duration.ofSeconds(15));
+      assertThat(closes)
+          .as("DataBursatil /v2/historicos sin cierres para %s en dos semanas", emisoraSerie)
+          .isNotEmpty();
+      assertThat(closes.values())
+          .as("DataBursatil /v2/historicos: precio de cierre positivo para %s", emisoraSerie)
+          .allSatisfy(p -> assertThat(p.closePrice().signum()).isPositive());
+    }
+  }
+
   @Test
   void dividendsGateReturnsBmvMxnSeries() {
     String token = System.getenv("DATABURSATIL_TOKEN");
