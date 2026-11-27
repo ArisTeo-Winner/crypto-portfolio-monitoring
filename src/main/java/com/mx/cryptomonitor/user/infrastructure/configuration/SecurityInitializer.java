@@ -64,9 +64,57 @@ public class SecurityInitializer {
       log.info("Roles predeterminados creados: {}", defaultRoles.size());
     }
 
+    ensureAdminOnlyPermissions();
     bootstrapAdminIfRequested();
 
     log.info("Configuración de seguridad inicializada correctamente");
+  }
+
+  /**
+   * Permisos agregados después de la siembra inicial (ADR-0043): en una base existente los permisos
+   * ya no se vuelven a crear, así que se agregan por código y se otorgan a ROLE_ADMIN si faltan.
+   */
+  private void ensureAdminOnlyPermissions() {
+    List<Permission> required =
+        List.of(
+            new Permission(
+                null,
+                "Ver calendario de mercado",
+                "MARKET_CALENDAR_READ",
+                "Consulta el calendario conciliado, sus fuentes y las publicaciones oficiales"),
+            new Permission(
+                null,
+                "Preparar calendario de mercado",
+                "MARKET_CALENDAR_WRITE",
+                "Crea y edita borradores del calendario oficial"),
+            new Permission(
+                null,
+                "Publicar calendario de mercado",
+                "MARKET_CALENDAR_PUBLISH",
+                "Publica o retira el calendario oficial y registra ajustes de un día"));
+    Set<Permission> ensured = new HashSet<>();
+    for (Permission permission : required) {
+      Permission stored =
+          permissionRepository
+              .findByCode(permission.getCode())
+              .orElseGet(() -> permissionRepository.save(permission));
+      if (stored != null) {
+        ensured.add(stored);
+      }
+    }
+    roleRepository
+        .findByName("ROLE_ADMIN")
+        .ifPresent(
+            admin -> {
+              // Un rol armado con el builder llega sin colección de permisos.
+              if (admin.getPermissions() == null) {
+                admin.setPermissions(new HashSet<>());
+              }
+              if (admin.getPermissions().addAll(ensured)) {
+                roleRepository.save(admin);
+                log.info("Permisos del calendario de mercado otorgados a ROLE_ADMIN");
+              }
+            });
   }
 
   private void bootstrapAdminIfRequested() {

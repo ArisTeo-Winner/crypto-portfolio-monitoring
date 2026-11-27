@@ -135,12 +135,58 @@ class DailyPriceHistoryStoreTest {
 
     assertThat(first).extracting(PricePoint::price).containsExactly(bd("58.87"), bd("71.78"));
     assertThat(second).extracting(PricePoint::price).containsExactly(bd("71.78"));
-    verify(databursatil)
-        .fetchDailyCloses("MX", "BIMBOA", LocalDate.of(2026, 8, 22), FRIDAY);
+    verify(databursatil).fetchDailyCloses("MX", "BIMBOA", LocalDate.of(2026, 8, 22), FRIDAY);
     verify(databursatil, org.mockito.Mockito.times(1))
         .fetchDailyCloses(anyString(), anyString(), any(), any());
     assertThat(coverage(BIMBOA).getCoveredFrom()).isEqualTo(LocalDate.of(2026, 8, 22));
     assertThat(coverage(BIMBOA).getCoveredTo()).isEqualTo(FRIDAY);
+  }
+
+  @Test
+  void aBmvHolidayBarIsStoredButNotServed() {
+    when(sessions.isClosedDay("MX", LocalDate.of(2026, 11, 16))).thenReturn(true);
+    givenCloses(
+        databursatil,
+        close("2026-11-13", "70.20"),
+        close("2026-11-16", "70.20"),
+        close("2026-11-17", "71.75"),
+        close("2026-11-20", "71.78"));
+
+    List<PricePoint> series = store.series(BIMBOA, LocalDate.of(2026, 11, 13));
+
+    assertThat(series)
+        .extracting(PricePoint::price)
+        .containsExactly(bd("70.20"), bd("71.75"), bd("71.78"));
+    assertThat(barTable)
+        .containsKey(new DailyPriceBarId("MX", "BIMBOA", LocalDate.of(2026, 11, 16)));
+    assertThat(coverage(BIMBOA).getCoveredTo()).isEqualTo(FRIDAY);
+  }
+
+  @Test
+  void aCalendarCorrectionBringsTheRealSessionBackWithoutDownloadingAgain() {
+    // FMP marcaba el 5 de mayo de 2015 como festivo; Banxico demostró que hubo sesión.
+    LocalDate mayFifth = LocalDate.of(2015, 5, 5);
+    when(sessions.lastCompletedSession("MX")).thenReturn(Optional.of(LocalDate.of(2015, 5, 8)));
+    when(sessions.isClosedDay("MX", mayFifth)).thenReturn(true);
+    givenCloses(
+        databursatil,
+        close("2015-05-04", "30.10"),
+        close("2015-05-05", "30.55"),
+        close("2015-05-06", "30.40"),
+        // Hasta la última sesión terminada: así la cobertura queda completa y no se vuelve a pedir.
+        close("2015-05-08", "30.60"));
+
+    assertThat(store.series(BIMBOA, LocalDate.of(2015, 5, 4)))
+        .extracting(PricePoint::price)
+        .containsExactly(bd("30.10"), bd("30.40"), bd("30.60"));
+
+    when(sessions.isClosedDay("MX", mayFifth)).thenReturn(false);
+
+    assertThat(store.series(BIMBOA, LocalDate.of(2015, 5, 4)))
+        .extracting(PricePoint::price)
+        .containsExactly(bd("30.10"), bd("30.55"), bd("30.40"), bd("30.60"));
+    verify(databursatil, org.mockito.Mockito.times(1))
+        .fetchDailyCloses(anyString(), anyString(), any(), any());
   }
 
   @Test

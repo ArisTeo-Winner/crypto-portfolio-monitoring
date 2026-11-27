@@ -94,6 +94,11 @@ services:
       API_TWELVEDATA_BASE_URL: ${API_TWELVEDATA_BASE_URL:-https://api.twelvedata.com}
       FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
       FINNHUB_BASE_URL: ${FINNHUB_BASE_URL:-https://finnhub.io/api/v1}
+      # ADR-0042: el calendario de mercado usa FMP (BMV y EUA) y API Ninjas (BMV).
+      FMP_BASE_URL: ${FMP_BASE_URL:-https://financialmodelingprep.com}
+      FMP_API_KEY: ${FMP_API_KEY:-}
+      API_NINJAS_URL: ${API_NINJAS_URL:-https://api.api-ninjas.com}
+      API_NINJAS_KEY: ${API_NINJAS_KEY:-}
       BANXICO_BASE_URL: ${BANXICO_BASE_URL:-https://www.banxico.org.mx}
       BANXICO_TOKEN: ${BANXICO_TOKEN}
       BANXICO_CURVE_REFRESH_ENABLED: ${BANXICO_CURVE_REFRESH_ENABLED:-true}

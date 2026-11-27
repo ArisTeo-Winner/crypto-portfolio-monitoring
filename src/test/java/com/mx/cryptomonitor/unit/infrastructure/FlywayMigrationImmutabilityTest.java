@@ -90,7 +90,9 @@ class FlywayMigrationImmutabilityTest {
           Map.entry("V2026_11_20_02__listing_identity.sql", 2030765981L),
           Map.entry("V2026_11_20_03__market_holiday_2027.sql", 3391144347L),
           Map.entry("V2026_11_21_01__portfolio_entry_position_currency.sql", 2221964709L),
-          Map.entry("V2026_11_22_01__daily_price_store.sql", 4071321168L));
+          Map.entry("V2026_11_22_01__daily_price_store.sql", 4071321168L),
+          Map.entry("V2026_11_26_01__market_holiday_observation.sql", 3985233988L),
+          Map.entry("V2026_11_26_02__market_calendar_publication.sql", 2596515989L));
 
   @Test
   void no_versioned_migration_file_must_be_modified_after_registration() throws IOException {

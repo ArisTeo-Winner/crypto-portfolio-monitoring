@@ -1,0 +1,258 @@
+{
+  "info": {
+    "_postman_id": "c0ffee00-0000-4a00-8000-mktcalendar01",
+    "name": "CryptoPortfolio - Admin Calendario de Mercado (ADR-0043)",
+    "description": "Procedimiento operativo para publicar el calendario oficial de la BMV. Requiere un token de un usuario con ROLE_ADMIN y permisos MARKET_CALENDAR_* en la variable admin_access_token. Orden: 1 estado del año, 2 crear borrador (revisar la vista previa), 3 publicar con el ETag del paso 2. Para corregir, crear otro borrador y publicarlo (la versión anterior queda SUPERSEDED).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 Estado del año",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/years/2026"
+        },
+        "description": "Días aplicados con estado y fuentes, desacuerdos, cobertura por fuente y publicación vigente."
+      }
+    },
+    {
+      "name": "2 Crear borrador del calendario oficial",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "bmv-2026-{{$timestamp}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/years/2026/publications"
+        },
+        "description": "Pega aquí la lista completa del portal. Revisa preview.againstCurrent y preview.againstWitnesses antes de publicar.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceUrl\": \"https://www.bmv.com.mx/\",\n  \"sourceCapturedAt\": \"2026-11-26\",\n  \"notes\": \"Días no laborables BMV 2026, capturados del portal\",\n  \"holidays\": [\n    {\n      \"date\": \"2026-01-01\",\n      \"name\": \"Año Nuevo\"\n    },\n    {\n      \"date\": \"2026-02-02\",\n      \"name\": \"Conmemoración del 5 de febrero\"\n    },\n    {\n      \"date\": \"2026-03-16\",\n      \"name\": \"Conmemoración del 21 de marzo\"\n    },\n    {\n      \"date\": \"2026-04-02\",\n      \"name\": \"Jueves Santo\"\n    },\n    {\n      \"date\": \"2026-04-03\",\n      \"name\": \"Viernes Santo\"\n    },\n    {\n      \"date\": \"2026-05-01\",\n      \"name\": \"Día del Trabajo\"\n    },\n    {\n      \"date\": \"2026-09-16\",\n      \"name\": \"Día de la Independencia\"\n    },\n    {\n      \"date\": \"2026-11-02\",\n      \"name\": \"Día de Muertos\"\n    },\n    {\n      \"date\": \"2026-11-16\",\n      \"name\": \"Conmemoración del 20 de noviembre\"\n    },\n    {\n      \"date\": \"2026-12-12\",\n      \"name\": \"Día del Empleado Bancario\"\n    },\n    {\n      \"date\": \"2026-12-25\",\n      \"name\": \"Navidad\"\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_publication_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Ver borrador",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/publications/{{calendar_publication_id}}"
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_publication_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Publicar",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{calendar_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/publications/{{calendar_publication_id}}/publish"
+        },
+        "description": "412 si alguien la cambió desde que la leíste: vuelve a correr el paso 3."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_publication_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Retirar la publicación vigente",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{calendar_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/publications/{{calendar_publication_id}}/withdraw"
+        },
+        "description": "El año vuelve a decidirse por las fuentes automáticas.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Captura equivocada\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_publication_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Ajuste de un día",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "override-{{$timestamp}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/overrides"
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date\": \"2027-03-03\",\n  \"verdict\": \"CLOSED\",\n  \"reason\": \"Cierre extraordinario anunciado por la BMV\",\n  \"evidenceUrl\": \"https://www.bmv.com.mx/\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_override_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_override_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 Revocar ajuste",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{calendar_override_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/market-calendars/MX_BMV/overrides/{{calendar_override_id}}/revoke"
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"La BMV canceló el cierre\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('calendar_override_id', pm.response.json().id);",
+              "  pm.environment.set('calendar_override_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

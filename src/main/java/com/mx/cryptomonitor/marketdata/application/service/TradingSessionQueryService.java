@@ -39,6 +39,17 @@ public class TradingSessionQueryService implements TradingSessionQueryPort {
             });
   }
 
+  /**
+   * ADR-0042 D6: lee solo el calendario conciliado ({@code market_holiday}), que ya trae el
+   * histórico de la BMV desde 2006. Las reglas dejaron de ser un respaldo oculto: son un testigo
+   * más de la conciliación, y lo que decida la evidencia (incluido un ajuste manual) es lo que vale
+   * aquí.
+   */
+  @Override
+  public boolean isClosedDay(String market, LocalDate date) {
+    return marketOf(market).map(m -> !calendar.isTradingDay(m, date)).orElse(false);
+  }
+
   private LocalDate lastCompleted(Market market, Instant now) {
     MarketStatusSnapshot status = calendar.statusAt(market, now);
     LocalDate today = now.atZone(market.zone()).toLocalDate();

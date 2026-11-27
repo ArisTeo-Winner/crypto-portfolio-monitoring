@@ -140,6 +140,10 @@ public class SecurityConfig {
               authorizeRequests
                   .requestMatchers("/api/v1/admin/corporate-actions/**")
                   .hasRole("ADMIN");
+              // ADR-0043: además, cada método exige su permiso MARKET_CALENDAR_* (@PreAuthorize).
+              authorizeRequests
+                  .requestMatchers("/api/v1/admin/market-calendars/**")
+                  .hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/roles/**").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/users").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/users/me").hasRole("USER");

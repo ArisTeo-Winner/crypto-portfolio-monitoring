@@ -19,7 +19,16 @@ public enum AuditEventType {
   TRANSACTION_UPDATE_SUCCESS(AuditOutcome.SUCCESS, true),
   TRANSACTION_UPDATE_FAILED(AuditOutcome.FAILURE, false),
   TRANSACTION_DELETE_SUCCESS(AuditOutcome.SUCCESS, true),
-  TRANSACTION_DELETE_FAILED(AuditOutcome.FAILURE, false);
+  TRANSACTION_DELETE_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0043: administración del calendario oficial de mercado.
+  MARKET_CALENDAR_DRAFT_CREATED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_DRAFT_UPDATED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_DRAFT_DISCARDED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_PUBLISHED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_WITHDRAWN(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_OVERRIDE_CREATED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_OVERRIDE_REVOKED(AuditOutcome.SUCCESS, true),
+  MARKET_CALENDAR_ACTION_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

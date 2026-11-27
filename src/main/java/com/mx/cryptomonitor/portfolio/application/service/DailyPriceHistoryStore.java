@@ -35,6 +35,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Almacén permanente de cierres diarios (ADR-0034 rev. 2) para EUA y la BMV. Un día ya terminado se
  * descarga una sola vez; la gráfica lee de Postgres. Fines de semana y festivos no llaman a nadie.
+ * Se guarda lo que manda el proveedor y los días sin sesión se excluyen al servir la serie
+ * (ADR-0042 D6), así una corrección del calendario se ve sin borrar ni volver a descargar nada.
  */
 @Service
 @ConditionalOnProperty(
@@ -133,6 +135,11 @@ public class DailyPriceHistoryStore {
     for (DailyPriceBarEntity bar :
         bars.findByMarketAndSymbolAndBarDateBetweenOrderByBarDateAsc(
             listing.market(), listing.symbol(), from, end)) {
+      // ADR-0042 D6: DataBursatil manda los festivos de la BMV repitiendo el cierre anterior; esas
+      // barras se guardan pero no se sirven. El calendario está en memoria: una búsqueda por barra.
+      if (sessions.isClosedDay(listing.market(), bar.getBarDate())) {
+        continue;
+      }
       BigDecimal factor = SplitFactors.factorFor(splits, startOf(bar.getBarDate()));
       series.add(
           new PricePoint(
@@ -213,8 +220,7 @@ public class DailyPriceHistoryStore {
             segment.to(),
             provider.name(),
             closes.size());
-        return Optional.of(
-            new Fetched(provider.name(), toRaw(listing, provider, closes, segment)));
+        return Optional.of(new Fetched(provider.name(), toRaw(listing, provider, closes, segment)));
       } catch (RuntimeException ex) {
         log.info(
             "{} no dio cierres de {}/{}: {}",
@@ -235,6 +241,8 @@ public class DailyPriceHistoryStore {
         provider.splitAdjusted(listing.market())
             ? SplitFactors.splitsOf(stockSplitPort, listing.baseTicker())
             : List.of();
+    // Se guarda todo lo que mandó el proveedor, incluso en días que hoy figuran como festivos
+    // (ADR-0042 D6): si el calendario se corrige, la barra real ya está y vuelve a mostrarse.
     return closes.stream()
         .filter(c -> c.date() != null && c.close() != null && c.close().signum() > 0)
         .filter(c -> !c.date().isBefore(segment.from()) && !c.date().isAfter(segment.to()))

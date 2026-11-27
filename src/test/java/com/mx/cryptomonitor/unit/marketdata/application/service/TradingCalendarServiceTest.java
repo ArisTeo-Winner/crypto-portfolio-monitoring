@@ -40,6 +40,26 @@ class TradingCalendarServiceTest {
   }
 
   @Test
+  void aCalendarChangeIsVisibleImmediatelyNotTheNextDay() {
+    // ADR-0042 D5: un ajuste manual cierra el 3-mar-2027; antes había que esperar al día siguiente.
+    LocalDate extraordinary = LocalDate.of(2027, 3, 3);
+    TradingCalendarService service = service();
+    assertThat(service.isTradingDay(Market.MX_BMV, extraordinary)).isTrue();
+
+    org.mockito.Mockito.when(holidayRepository.findByMarket("MX_BMV"))
+        .thenReturn(List.of(full("MX_BMV", "2027-03-03")));
+    assertThat(service.isTradingDay(Market.MX_BMV, extraordinary))
+        .as("sin el evento se sigue usando el caché del día")
+        .isTrue();
+
+    service.onCalendarChanged(
+        new com.mx.cryptomonitor.marketdata.application.port.out.MarketCalendarChangedEvent(
+            Market.MX_BMV, java.util.Set.of(extraordinary)));
+
+    assertThat(service.isTradingDay(Market.MX_BMV, extraordinary)).isFalse();
+  }
+
+  @Test
   void nyseRegularSessionIsOpenWithCloseAsNextChange() {
     // 2026-10-07 11:00 ET (EDT, UTC-4) = 15:00Z, día hábil.
     MarketStatusSnapshot s =

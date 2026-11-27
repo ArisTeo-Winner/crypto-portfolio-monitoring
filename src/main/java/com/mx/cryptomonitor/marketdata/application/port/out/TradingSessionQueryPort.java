@@ -14,4 +14,11 @@ public interface TradingSessionQueryPort {
 
   /** Hoy, en la zona del mercado, si hoy hay sesión; vacío en fin de semana o festivo. */
   Optional<LocalDate> tradingToday(String market);
+
+  /**
+   * Si el mercado no operó ese día (fin de semana o festivo de cierre total), según el calendario
+   * conciliado (ADR-0042). Un mercado sin calendario nunca se da por cerrado: sin calendario no se
+   * descarta nada. Pensado para filtrar al leer: si el calendario se corrige, la respuesta cambia.
+   */
+  boolean isClosedDay(String market, LocalDate date);
 }

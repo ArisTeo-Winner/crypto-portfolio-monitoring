@@ -60,6 +60,32 @@ class TradingSessionQueryServiceTest {
     assertThat(at("2026-11-22T18:00:00Z").lastCompletedSession("LN")).isEmpty();
   }
 
+  @Test
+  void aClosedDayIsWhateverTheReconciledCalendarSays() {
+    TradingSessionQueryService service = at("2026-11-26T18:00:00Z");
+    when(calendar.isTradingDay(Market.MX_BMV, LocalDate.of(2024, 9, 16))).thenReturn(false);
+
+    assertThat(service.isClosedDay("MX", LocalDate.of(2024, 9, 16))).isTrue();
+    assertThat(service.isClosedDay("MX", LocalDate.of(2024, 9, 17))).isFalse();
+  }
+
+  @Test
+  void theRulesAreNoLongerAHiddenFallback() {
+    // ADR-0042 D6: si la conciliación decidió que hubo sesión (p. ej. un ajuste manual), las reglas
+    // de la BMV ya no la contradicen.
+    TradingSessionQueryService service = at("2026-11-26T18:00:00Z");
+
+    assertThat(service.isClosedDay("MX", LocalDate.of(2024, 9, 16))).isFalse();
+  }
+
+  @Test
+  void weekendIsClosedAndAMarketWithoutCalendarNeverIs() {
+    TradingSessionQueryService service = at("2026-11-26T18:00:00Z");
+
+    assertThat(service.isClosedDay("MX", LocalDate.of(2026, 11, 21))).isTrue();
+    assertThat(service.isClosedDay("LN", LocalDate.of(2026, 11, 21))).isFalse();
+  }
+
   private TradingSessionQueryService at(String instant) {
     when(calendar.isTradingDay(any(), any()))
         .thenAnswer(

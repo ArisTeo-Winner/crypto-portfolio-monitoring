@@ -12,7 +12,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
+import com.mx.cryptomonitor.marketdata.application.port.out.MarketCalendarChangedEvent;
 import com.mx.cryptomonitor.marketdata.domain.model.Market;
 import com.mx.cryptomonitor.marketdata.domain.model.MarketHolidayEntity;
 import com.mx.cryptomonitor.marketdata.domain.model.MarketPhase;
@@ -24,7 +27,8 @@ import com.mx.cryptomonitor.marketdata.domain.repository.MarketHolidayRepository
 /**
  * Motor de calendario bursátil (ADR-0012): computa fase/motivo/próximo cambio de un mercado en un
  * instante, a partir de su zona + horario de sesión + tabla {@code market_holiday}. Determinista y
- * offline (fuente de verdad). Festivos cacheados en memoria con recarga diaria.
+ * offline (fuente de verdad). Festivos cacheados en memoria con recarga diaria y en cuanto cambia
+ * el calendario conciliado (ADR-0042 D5).
  */
 @Service
 public class TradingCalendarService {
@@ -152,6 +156,16 @@ public class TradingCalendarService {
       day = day.plusDays(1);
     }
     return instantAt(market, day, market.regularOpen());
+  }
+
+  /**
+   * ADR-0042 D5: cuando el calendario conciliado cambia (ingesta, publicación oficial o ajuste de
+   * un día), se descarta el caché de ese mercado para que el cambio se vea de inmediato y no hasta
+   * el día siguiente. Después del commit, para no recargar datos que aún no son visibles.
+   */
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onCalendarChanged(MarketCalendarChangedEvent event) {
+    cache.remove(event.market());
   }
 
   private Map<LocalDate, Holiday> holidaysFor(Market market) {
