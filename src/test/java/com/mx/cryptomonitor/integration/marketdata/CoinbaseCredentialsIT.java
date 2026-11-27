@@ -22,10 +22,11 @@ import com.mx.cryptomonitor.portfolio.infrastructure.outbound.marketdata.Coinbas
 /**
  * Valida en vivo la credencial CDP de Coinbase y el contrato de Advanced Trade ({@code GET
  * /api/v3/brokerage/products/BTC-USD/candles}) contra la API real (ADR-0021/ADR-0023,
- * [[ADR-0002]]). A diferencia del endpoint público keyless anterior, este requiere un JWT ES256
- * firmado con la llave CDP: el test ejercita el {@link CoinbaseJwtSigner} real (parseo de PEM SEC1
- * + firma) y confirma token vigente, licencia activa y forma del JSON. Se omite (no falla) si no
- * hay credencial en el entorno. Sufijo IT: requiere red saliente; no corre con `mvn test`.
+ * [[ADR-0002]]). A diferencia del endpoint público keyless anterior, este requiere un JWT firmado
+ * con la llave CDP (ES256 para ECDSA, EdDSA para Ed25519): el test ejercita el {@link
+ * CoinbaseJwtSigner} real (parseo de la llave + firma) y confirma token vigente, licencia activa y
+ * forma del JSON. Se omite (no falla) si no hay credencial en el entorno. Sufijo IT: requiere red
+ * saliente; no corre con `mvn test`.
  */
 class CoinbaseCredentialsIT {
 
@@ -43,7 +44,9 @@ class CoinbaseCredentialsIT {
 
     CoinbaseJwtSigner signer = new CoinbaseJwtSigner(keyName, privateKeyPem, Clock.systemUTC());
     assertThat(signer.isConfigured())
-        .as("La llave privada CDP no se pudo parsear (revisar formato PEM SEC1)")
+        .as(
+            "La llave privada CDP no se pudo parsear (se acepta PEM ECDSA, PKCS#8 o Ed25519 en"
+                + " base64 de 64 bytes)")
         .isTrue();
 
     String bearer = signer.sign("GET", PATH);

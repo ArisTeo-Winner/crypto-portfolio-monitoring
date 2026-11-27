@@ -1,4 +1,4 @@
-# ADR-0023: Autenticación de Coinbase vía JWT ES256 efímero (Advanced Trade / CDP)
+# ADR-0023: Autenticación de Coinbase vía JWT efímero ES256 / EdDSA (Advanced Trade / CDP)
 
 **Status:** Accepted
 **Date:** 2026-11-02
@@ -51,15 +51,47 @@ Se eligió A por decisión del owner (rate limit + longevidad). B y C quedan com
 **Más difícil / a vigilar:**
 - Nueva dependencia (BouncyCastle) y un secreto que custodiar (llave privada EC). En Render: setear `COINBASE_CDP_KEY_NAME` y `COINBASE_CDP_PRIVATE_KEY`.
 - Sin credencial, Coinbase no sirve (cae a Kraken/CoinGecko); hay que provisionar la llave para que el primario funcione.
-- Solo se soporta llave **ECDSA (ES256, PEM SEC1)**. Si Coinbase emite llaves **Ed25519** (base64), habría que añadir esa rama (EdDSA).
+- ~~Solo se soporta llave ECDSA.~~ **Resuelto 2026-11-26 (rev. 1, abajo):** también se acepta Ed25519, el formato por defecto de las llaves CDP nuevas.
 
 **A revisitar:**
 - Caché del token por `(método, ruta)` dentro de los 120 s si el volumen creciera (hoy se firma por petición; es barato).
 - Observabilidad ([[ADR-0021]] F3): métrica de 401/403 de Coinbase como alerta de credencial.
 
+## Rev. 1 (2026-11-26): soporte Ed25519 / EdDSA
+
+**Por qué:** la llave real del proyecto (`COINBASE_CDP_PRIVATE_KEY`) es **Ed25519**: base64 de 88
+caracteres = 64 bytes, sin cabecera PEM. El firmador la rechazaba al arrancar y Coinbase quedaba
+fuera de la cadena (caía a Kraken). Ed25519 es hoy el tipo por defecto del portal CDP.
+
+**Formatos que acepta `CoinbaseJwtSigner`:**
+
+| Entrada | Detección | Algoritmo JWT |
+|---|---|---|
+| PEM `BEGIN EC PRIVATE KEY` (SEC1) o PKCS#8 EC | cabecera PEM, llave `ECKey` | `ES256` (JJWT, sin cambios) |
+| PKCS#8 `BEGIN PRIVATE KEY` con OID Ed25519 | cabecera PEM, algoritmo EdDSA | `EdDSA` |
+| base64 de 64 bytes (formato CDP) | sin cabecera PEM | `EdDSA`: bytes 0–31 = semilla, 32–63 = pública |
+| base64 de 32 bytes (solo semilla) | sin cabecera PEM | `EdDSA` |
+
+**Decisiones:**
+- **No se sube JJWT.** 0.11.5 no implementa EdDSA y pasar a 0.12 cambia la API que usa la
+  autenticación del módulo `user`. La rama Ed25519 arma el JWS compacto a mano con el
+  `Signature("Ed25519")` nativo de Java 21. Header `{alg:"EdDSA", kid, nonce, typ:"JWT"}`, mismos
+  claims que ES256 y firma cruda de 64 bytes en base64url.
+- **Se valida la mitad pública contra la semilla** (derivada con BouncyCastle) para detectar al
+  arrancar una llave truncada, corrupta o con las mitades invertidas, en vez de con un 401 de
+  Coinbase.
+- Alineado con el módulo `f-coinbase-jwt` (proyecto ProjectWebSocket), que firma EdDSA en el
+  navegador con el mismo layout semilla+pública y el mismo header y claims. Su rama EdDSA nunca se
+  probó contra Coinbase (allá solo ES256 tiene un 200 real), así que este IT es la primera
+  verificación en vivo de EdDSA.
+
+**Verificado:** `CoinbaseCredentialsIT` con la llave Ed25519 real → 200 con velas BTC-USD.
+`CoinbaseJwtSignerTest` cubre ES256 y EdDSA (64 bytes, solo semilla, PKCS#8, mitad pública que no
+corresponde), verificando la firma con la llave pública.
+
 ## Action Items
 1. [x] `bcpkix-jdk18on` en `pom.xml`.
-2. [x] `CoinbaseJwtSigner` (ES256, secretos por `@Value`, parseo PEM una vez, nunca en logs).
+2. [x] `CoinbaseJwtSigner` (ES256 y, desde rev. 1, EdDSA; secretos por `@Value`, parseo una vez, nunca en logs).
 3. [x] Adapter a `/api/v3/brokerage/products/{id}/candles` con `Authorization: Bearer` por petición; schema `{candles:[...]}`; granularidad enum; 401/403→warn+fallback.
 4. [x] `external.providers.coinbase.cdp.*` en `application.properties` (base-url a `api.coinbase.com`).
 5. [x] `CoinbaseJwtSignerTest` + `CoinbaseMarketPriceHistoryAdapterTest` (MockWebServer) + `CoinbaseCredentialsIT` (en vivo, omitido sin credencial).
