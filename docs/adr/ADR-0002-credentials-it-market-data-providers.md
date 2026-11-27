@@ -95,7 +95,7 @@ patrón esté estable.
 | Proveedor     | Endpoint validador                         | Auth                       | Campo asertado |
 | ------------- | ------------------------------------------ | -------------------------- | -------------- |
 | CoinMarketCap | `/v1/key/info`                             | header `X-CMC_PRO_API_KEY` | `data`         |
-| CoinGecko     | `/ping`                                    | header `x-cg-pro-api-key`  | `gecko_says`   |
+| CoinGecko     | `/ping`                                    | header `x-cg-demo-api-key` | `gecko_says`   |
 | AlphaVantage  | `/query?function=GLOBAL_QUOTE&symbol=IBM`  | query `apikey`             | `Global Quote` |
 | Massive       | `/v2/aggs/ticker/AAPL/prev`                | query `apiKey`             | `status`=OK    |
 | TwelveData    | `/price?symbol=AAPL`                        | query `apikey`             | `price`        |
@@ -110,8 +110,12 @@ más baratos para validar la llave.
 de contrato de cualquier proveedor **antes** de que rompa producción.
 
 **Más difícil / a vigilar:**
-- **CoinGecko**: la key es opcional (free tier). El IT se omite sin key; su config usa el header
-  `x-cg-pro-api-key` con el host público — hay un desajuste latente demo/pro a revisar.
+- **CoinGecko**: la key es opcional (free tier). El IT se omite sin key. **Resuelto 2026-11-26:**
+  la cuenta está en el plan **Demo** (spec oficial: servidor único `https://api.coingecko.com/api/v3`,
+  header `x-cg-demo-api-key`). Se descarta la Pro API (`pro-api.coingecko.com` /
+  `x-cg-pro-api-key`): `CoinGeckoWebClientConfig` y el IT mandaban el header Pro al host público y
+  CoinGecko respondía 400, así que la cadena cripto se saltaba CoinGecko sin avisar. Ahora los tres
+  clientes (`marketdata`, `asset` y el IT) usan el header Demo.
 - **AlphaVantage/TwelveData**: devuelven error en body con HTTP 200; el assert de contrato debe
   reconocer el envelope de error, no solo el 401.
 - **Massive/Polygon/AlphaVantage** no tienen base URL por defecto en `application.properties`; el IT

@@ -19,8 +19,8 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
  * Valida COINGECKO_API_KEY/API_COINGECKO_BASE_URL contra la API real de CoinGecko (no un mock).
  * Sufijo IT: no corre con `mvn test`, solo con `mvn verify` — requiere red saliente. La key de
  * CoinGecko es opcional (free tier); este test se omite si no hay key, y valida la key configurada
- * mas el contrato de /ping cuando si existe. El header es `x-cg-pro-api-key`, igual que en
- * CoinGeckoWebClientConfig.
+ * mas el contrato de /ping cuando si existe. Plan Demo: host publico y header `x-cg-demo-api-key`,
+ * igual que CoinGeckoWebClientConfig y AssetConfig (el header Pro con key Demo responde 400).
  */
 class CoinGeckoCredentialsIT {
 
@@ -38,7 +38,7 @@ class CoinGeckoCredentialsIT {
     }
 
     WebClient webClient =
-        WebClient.builder().baseUrl(baseUrl).defaultHeader("x-cg-pro-api-key", apiKey).build();
+        WebClient.builder().baseUrl(baseUrl).defaultHeader("x-cg-demo-api-key", apiKey).build();
 
     Map<String, Object> body;
     try {
@@ -56,7 +56,7 @@ class CoinGeckoCredentialsIT {
         fail(
             "CoinGecko rechazo COINGECKO_API_KEY con HTTP "
                 + status.value()
-                + ": key invalida, revocada o plan/licencia caducada.",
+                + ": key invalida, revocada o plan/licencia caducada (se usa x-cg-demo-api-key).",
             ex);
       } else {
         fail(
