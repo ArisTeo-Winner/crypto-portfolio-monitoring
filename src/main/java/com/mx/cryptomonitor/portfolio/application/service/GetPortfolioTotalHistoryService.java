@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -319,7 +321,10 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     if (FixedIncomeSeriesBuilder.isAccrualValued(identity.assetType())) {
       // Renta fija a descuento: valuación por devengo determinista, sin proveedor de mercado.
       prices =
-          fixedIncomeSeriesBuilder.build(snapshots, chartResolution.start(), chartResolution.end());
+          accruedSeriesInUsd(
+              fixedIncomeSeriesBuilder.build(
+                  snapshots, chartResolution.start(), chartResolution.end()),
+              snapshots);
     } else if (stored.isPresent()) {
       prices = stored.get();
     } else {
@@ -380,6 +385,48 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
           ex.getClass().getSimpleName());
       return Optional.empty();
     }
+  }
+
+  /**
+   * El total suma en dólares y el costo de un bono en pesos ya se convirtió con el FIX de su
+   * operación (ADR-0009); su serie devengada sale en pesos y se convierte con el FIX de cada día,
+   * igual que los cierres de la BMV (ADR-0034 R6). Sin ningún tipo de cambio el costo tampoco se
+   * convierte, así que la serie se deja en pesos para no mezclar monedas.
+   */
+  private List<PricePoint> accruedSeriesInUsd(
+      List<PricePoint> series, List<PortfolioTransactionSnapshot> snapshots) {
+    boolean mxn =
+        snapshots.stream()
+            .map(PortfolioTransactionSnapshot::currency)
+            .anyMatch("MXN"::equalsIgnoreCase);
+    if (series.isEmpty() || !mxn) {
+      return series;
+    }
+    LocalDate first = utcDate(series.getFirst().time());
+    LocalDate last = utcDate(series.getLast().time());
+    NavigableMap<LocalDate, BigDecimal> fix = fxRateHistoryPort.usdMxnRatesBetween(first, last);
+    BigDecimal fallback = fix.isEmpty() ? fxRateHistoryPort.usdMxnRateOn(last).orElse(null) : null;
+    if (fix.isEmpty() && (fallback == null || fallback.signum() <= 0)) {
+      return series;
+    }
+    List<PricePoint> converted = new ArrayList<>(series.size());
+    for (PricePoint point : series) {
+      BigDecimal rate = fallback;
+      if (rate == null) {
+        Map.Entry<LocalDate, BigDecimal> entry = fix.floorEntry(utcDate(point.time()));
+        rate = (entry != null ? entry : fix.firstEntry()).getValue();
+      }
+      if (rate.signum() > 0) {
+        converted.add(
+            new PricePoint(
+                point.time(), point.price().divide(rate, COST_SCALE, RoundingMode.HALF_UP)));
+      }
+    }
+    return converted;
+  }
+
+  private static LocalDate utcDate(Instant instant) {
+    return instant.atZone(ZoneOffset.UTC).toLocalDate();
   }
 
   private PortfolioAccountingTransaction toAccountingTransaction(

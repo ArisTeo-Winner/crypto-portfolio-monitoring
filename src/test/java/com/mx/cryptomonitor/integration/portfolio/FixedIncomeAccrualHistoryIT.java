@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,6 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
+import com.mx.cryptomonitor.marketdata.domain.model.FxRateDailyEntity;
+import com.mx.cryptomonitor.marketdata.domain.repository.FxRateDailyRepository;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -50,10 +53,13 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
   private static final BigDecimal PRICE_PER_UNIT = new BigDecimal("9.80");
   private static final BigDecimal COST = new BigDecimal("980.00");
   private static final BigDecimal FACE = new BigDecimal("1000.00");
+  // FIX fijo sembrado en fx_rate_daily: el total suma en dólares y no debe depender de Banxico.
+  private static final BigDecimal USD_MXN = new BigDecimal("20.00");
 
   @Autowired private MockMvc mockMvc;
   @Autowired private UserRepository userRepository;
   @Autowired private TransactionRepository transactionRepository;
+  @Autowired private FxRateDailyRepository fxRateDailyRepository;
 
   private User user;
 
@@ -77,6 +83,7 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
     // Operación hace 30 días; vence en 60 (plazo 90), de modo que "hoy" cae a 1/3 del devengo.
     OffsetDateTime operation = OffsetDateTime.now(ZoneOffset.UTC).minusDays(30);
     LocalDate maturity = operation.toLocalDate().plusDays(90);
+    seedUsdMxn(operation.toLocalDate().minusDays(20), LocalDate.now(ZoneOffset.UTC).plusDays(1));
     transactionRepository.saveAndFlush(
         Transaction.builder()
             .user(user)
@@ -117,12 +124,13 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
 
     double totalInvested =
         ((Number) JsonPath.read(body, "$.meta.returns.totalInvested")).doubleValue();
-    assertThat(totalInvested).isEqualTo(980.0);
+    // El total va en dólares: costo 980 MXN / 20.00 = 49.00 USD.
+    assertThat(totalInvested).isEqualTo(49.0);
 
     double lastValue =
         ((Number) JsonPath.read(body, "$.series[" + (series.size() - 1) + "].value")).doubleValue();
-    // ~1/3 devengado: 980 + (1000-980)/3 ≈ 986.67; estrictamente entre costo y nominal.
-    assertThat(lastValue).isBetween(980.01, 999.99);
+    // ~1/3 devengado: (980 + (1000-980)/3) / 20 ≈ 49.33; entre costo y nominal, ya en dólares.
+    assertThat(lastValue).isBetween(49.001, 49.999);
   }
 
   @Test
@@ -144,6 +152,16 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
     double lastValue =
         ((Number) JsonPath.read(body, "$[" + (points.size() - 1) + "].value")).doubleValue();
     assertThat(lastValue).isBetween(980.01, 999.99);
+  }
+
+  private void seedUsdMxn(LocalDate from, LocalDate to) {
+    fxRateDailyRepository.deleteAll(
+        fxRateDailyRepository.findByTickerAndRateDateBetween("USDMXN", from, to));
+    List<FxRateDailyEntity> rates = new ArrayList<>();
+    for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+      rates.add(FxRateDailyEntity.builder().ticker("USDMXN").rateDate(day).rate(USD_MXN).build());
+    }
+    fxRateDailyRepository.saveAllAndFlush(rates);
   }
 
   private TestingAuthenticationToken authToken() {
