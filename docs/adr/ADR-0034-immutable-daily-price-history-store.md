@@ -271,12 +271,14 @@ CREATE TABLE daily_price_coverage (
 
 | Mercado | Orden | Proveedor | Precio | Evidencia |
 |---|---|---|---|---|
-| US | 1 | EODHD `/api/eod` campo `close` | Crudo | Documentación de EODHD: `close` crudo, `adjusted_close` ajustado por splits y dividendos |
-| US | 2 | Massive con `adjusted=false` | Crudo | Parámetro documentado |
+| US | 1 | Massive con `adjusted=false` | Crudo | Parámetro documentado |
+| US | 2 | EODHD `/api/eod` campo `close` | Crudo | Documentación de EODHD: `close` crudo, `adjusted_close` ajustado por splits y dividendos |
 | US | 3 | AlphaVantage `TIME_SERIES_DAILY`, `4. close` | Crudo | Por confirmar en su `CredentialsIT` |
 | US | — | TwelveData | No se guarda | Solo `outputsize` y ajuste sin confirmar: se sirve como hoy |
 | MX | 1 | DataBursatil `/v2/historicos` (`inicio`, `final`) | **Ajustado por split, no por dividendos** | NVDA* 2024-06-07 = 2,207.68 y 2024-06-10 = 2,230.27, sin el salto de 10×; BIMBOA sin ajuste alrededor de sus dividendos de mayo de 2025 y 2026 |
 | MX | 2 | EODHD `{ticker}.MX`, campo `close` | Crudo | Mismo contrato que US |
+
+**Orden en EUA (2026-11-27):** Massive va antes que EODHD. Massive Stocks Basic da 2 años de historia y no tiene tope diario; EODHD gratuito da 1 año y 20 llamadas al día (402 al agotarse). EODHD quedó primero solo porque el 2026-11-04 era el único proveedor que respondía. En la BMV no cambia nada: Massive no la cubre.
 
 En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local no (`BIMBOA`, `MELIN`).
 
@@ -302,7 +304,7 @@ En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local n
 **Implementación de F1 (2026-11-23, sin commit, pendiente de compilar y probar por el owner):**
 - [x] Migración `V2026_11_22_01__daily_price_store.sql` (checksum registrado) y entidades `DailyPriceBarEntity`/`DailyPriceCoverageEntity` con sus repositorios.
 - [x] `TradingSessionQueryPort` (`marketdata`): última sesión terminada y "hoy hay sesión" por mercado.
-- [x] `DailyCloseProvider` (`portfolio`) con cuatro implementaciones en orden: DataBursatil (MX, ajustado por split), EODHD `close` (US y MX), Massive `adjusted=false` (US), AlphaVantage `4. close` (US).
+- [x] `DailyCloseProvider` (`portfolio`) con cuatro implementaciones en orden: DataBursatil (MX, ajustado por split), Massive `adjusted=false` (US), EODHD `close` (US y MX), AlphaVantage `4. close` (US). Massive pasó antes que EODHD el 2026-11-27.
 - [x] `DailyPriceHistoryStore` + `DailyPriceStoreWriter`: D3 a D9 y D13 (tramos faltantes, crudo al guardar, splits al leer, precio de hoy, candado por símbolo, cobertura atómica).
 - [x] Gráfica por activo (`GetAssetHoldingsHistoryService`): acciones y ETF de un solo mercado salen del almacén; el intradía de EUA y lo demás sigue con la cadena anterior. Se apaga con `PRICE_HISTORY_STORE_ENABLED=false`.
 - [x] DataBursatil `/v2/historicos` usaba `fecha_inicio`/`fecha_final` y respondía 400: ahora `inicio`/`final`.

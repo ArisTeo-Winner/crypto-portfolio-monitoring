@@ -21,13 +21,13 @@ import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataRateLimitExcept
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataServerException;
 
 /**
- * Cierres crudos de Massive ({@code adjusted=false}) para EUA. La key viaja como query param y
- * nunca se registra la URL.
+ * Cierres crudos de Massive ({@code adjusted=false}), primero en EUA (ADR-0034 R2): más historia
+ * que EODHD gratuito y sin tope diario. La key viaja como query param y nunca se registra la URL.
  */
 @Component
 @ConditionalOnExpression(
     "'${marketdata.massive.base-url:}' != '' and '${marketdata.massive.api-key:}' != ''")
-@Order(3)
+@Order(2)
 public class MassiveDailyCloseProvider implements DailyCloseProvider {
 
   // Una barra diaria de Massive empieza a la medianoche de Nueva York.

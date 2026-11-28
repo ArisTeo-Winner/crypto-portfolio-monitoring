@@ -24,10 +24,10 @@ import com.mx.cryptomonitor.portfolio.domain.exception.UnknownAssetSymbolExcepti
 /**
  * Cierres crudos de EODHD {@code GET /api/eod/{ticker}.{US|MX}}: campo {@code close}, no {@code
  * adjusted_close}, que también descuenta dividendos y cambia hacia atrás con cada pago (ADR-0034).
- * Primero en EUA; respaldo de DataBursatil en la BMV. El token nunca se registra.
+ * Respaldo de Massive en EUA y de DataBursatil en la BMV (ADR-0034 R2). El token nunca se registra.
  */
 @Component
-@Order(2)
+@Order(3)
 public class EodhdDailyCloseProvider implements DailyCloseProvider {
 
   private static final Pattern TICKER = Pattern.compile("^[A-Z0-9_\\-]{1,20}$");
