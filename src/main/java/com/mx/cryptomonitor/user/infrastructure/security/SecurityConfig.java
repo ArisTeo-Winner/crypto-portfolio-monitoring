@@ -144,6 +144,8 @@ public class SecurityConfig {
               authorizeRequests
                   .requestMatchers("/api/v1/admin/market-calendars/**")
                   .hasRole("ADMIN");
+              // ADR-0047: además, cada método exige su permiso RATEBOOK_* (@PreAuthorize).
+              authorizeRequests.requestMatchers("/api/v1/admin/ratebook/**").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/roles/**").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/users").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/users/me").hasRole("USER");

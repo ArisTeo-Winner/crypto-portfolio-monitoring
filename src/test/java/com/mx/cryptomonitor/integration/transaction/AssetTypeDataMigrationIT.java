@@ -182,6 +182,10 @@ class AssetTypeDataMigrationIT {
               + "', '"
               + UUID.randomUUID()
               + "', 'ES', 'FUTURES', 'BUY', 1, 100, 100, now(), now())");
+      // Los módulos con esquema propio (ADR-0047 D0: ratebook) crean sus tablas con nombre fijo, no
+      // en el esquema por omisión. Ya existen por la migración de @BeforeAll; sin borrarlas, la
+      // segunda corrida completa en este esquema chocaría con ellas.
+      stmt.execute("DROP SCHEMA IF EXISTS ratebook CASCADE");
     }
 
     Flyway.configure()

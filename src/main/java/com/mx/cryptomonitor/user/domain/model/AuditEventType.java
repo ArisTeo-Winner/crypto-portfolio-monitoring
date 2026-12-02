@@ -28,7 +28,14 @@ public enum AuditEventType {
   MARKET_CALENDAR_WITHDRAWN(AuditOutcome.SUCCESS, true),
   MARKET_CALENDAR_OVERRIDE_CREATED(AuditOutcome.SUCCESS, true),
   MARKET_CALENDAR_OVERRIDE_REVOKED(AuditOutcome.SUCCESS, true),
-  MARKET_CALENDAR_ACTION_FAILED(AuditOutcome.FAILURE, false);
+  MARKET_CALENDAR_ACTION_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0047: administración del tarifario oficial (comisiones, IVA, impuestos).
+  RATEBOOK_DRAFT_CREATED(AuditOutcome.SUCCESS, true),
+  RATEBOOK_DRAFT_UPDATED(AuditOutcome.SUCCESS, true),
+  RATEBOOK_DRAFT_DISCARDED(AuditOutcome.SUCCESS, true),
+  RATEBOOK_PUBLISHED(AuditOutcome.SUCCESS, true),
+  RATEBOOK_WITHDRAWN(AuditOutcome.SUCCESS, true),
+  RATEBOOK_ACTION_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

@@ -19,4 +19,31 @@ public record FrictionBreakdownView(
     BigDecimal finalNetCost,
     BigDecimal adjustedUnitPrice,
     BigDecimal perUnitFriction,
-    ReviewStatus reviewStatus) {}
+    ReviewStatus reviewStatus,
+    // ADR-0005 rev. 2026-11-29: motivo de la revisión (IVA_OUTSIDE_MX); null si no hay uno propio.
+    String reviewReason) {
+
+  /** Compat: sin motivo de revisión. */
+  public FrictionBreakdownView(
+      BigDecimal grossAmount,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees,
+      BigDecimal totalFrictionCost,
+      BigDecimal finalNetCost,
+      BigDecimal adjustedUnitPrice,
+      BigDecimal perUnitFriction,
+      ReviewStatus reviewStatus) {
+    this(
+        grossAmount,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        totalFrictionCost,
+        finalNetCost,
+        adjustedUnitPrice,
+        perUnitFriction,
+        reviewStatus,
+        null);
+  }
+}

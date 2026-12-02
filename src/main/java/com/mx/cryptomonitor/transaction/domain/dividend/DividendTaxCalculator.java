@@ -61,6 +61,33 @@ public final class DividendTaxCalculator {
     return new DividendTaxBreakdown(gross, sourceWithheld, localWithheld, totalWithheld, net);
   }
 
+  /**
+   * Cadena fiscal con tasas explícitas (ADR-0047 F2: las de la regla publicada en la fecha de
+   * pago).
+   *
+   * @param localOnGross si la retención local va sobre el bruto ({@code ON_GROSS_DIVIDEND}); si no,
+   *     sobre lo que queda después de la de origen ({@code ON_NET_AFTER_FOREIGN})
+   */
+  public DividendTaxBreakdown cashDividend(
+      BigDecimal quantity,
+      BigDecimal dividendPerShare,
+      BigDecimal sourceRate,
+      BigDecimal localRate,
+      boolean localOnGross) {
+    BigDecimal gross = money(amount(quantity).multiply(amount(dividendPerShare)));
+    BigDecimal sourceWithheld = money(gross.multiply(amount(sourceRate)));
+    BigDecimal localBase = localOnGross ? gross : gross.subtract(sourceWithheld);
+    BigDecimal localWithheld = money(localBase.multiply(amount(localRate)));
+    BigDecimal totalWithheld = sourceWithheld.add(localWithheld);
+    BigDecimal net = gross.subtract(totalWithheld);
+    return new DividendTaxBreakdown(gross, sourceWithheld, localWithheld, totalWithheld, net);
+  }
+
+  /** Tasas configuradas ({@code dividend.tax.*}): el respaldo si el tarifario no responde (D8.2). */
+  public DividendTaxRates rates() {
+    return rates;
+  }
+
   private BigDecimal money(BigDecimal value) {
     return amount(value).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
   }

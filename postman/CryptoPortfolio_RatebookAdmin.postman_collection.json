@@ -1,0 +1,290 @@
+{
+  "info": {
+    "_postman_id": "c0ffee00-0000-4a00-8000-ratebook0047",
+    "name": "CryptoPortfolio - Admin Tarifario (ADR-0047)",
+    "description": "Procedimiento para publicar tasas de comisión, IVA, ISR y retenciones. Requiere un token de un usuario con ROLE_ADMIN y permisos RATEBOOK_READ/WRITE/PUBLISH en la variable admin_access_token. Ámbitos: broker-fees/{GBM|ACTINVER_TRADE|IBKR|BITSO} y tax-rules/{MX|US}. Flujo de la carga inicial: 1 estado, 2 revisar borrador, 3 publicar. Para cambiar una tasa: 4 crear borrador, 5 editarlo, 2 revisar la vista previa, 3 publicar.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 Estado de GBM",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM"
+        },
+        "description": "Versión vigente, borradores e historial. La carga inicial (migración V2026_11_29_03) llega como borrador v1: este paso guarda su id para revisarla y publicarla."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "if (body.drafts && body.drafts.length) {",
+              "  pm.environment.set('ratebook_publication_id', body.drafts[0].id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Ver borrador con su vista previa",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications/{{ratebook_publication_id}}"
+        },
+        "description": "Revisa feeRules (tasas como texto decimal), preview.added/removed contra la vigente y preview.impact (retroactive, timesApplied). Guarda el ETag para publicar."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.environment.set('ratebook_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Publicar borrador",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{ratebook_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications/{{ratebook_publication_id}}/publish"
+        },
+        "description": "Requiere RATEBOOK_PUBLISH e If-Match con el ETag leído (412 si cambió, 428 si falta). La vigente anterior queda SUPERSEDED; el evento sale por el outbox e invalida el caché."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.environment.set('ratebook_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Crear borrador copiando la vigente",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "gbm-{{$timestamp}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications"
+        },
+        "description": "Sin líneas, el borrador copia las de la vigente: sirve para actualizar solo la fuente o para empezar una edición. Repetir la misma Idempotency-Key devuelve el mismo borrador (200).",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceReference\": \"GBM: ¿Qué comisiones cobran al invertir en GBM? (FAQ)\",\n  \"sourceUrl\": \"https://gbm.com/faqs/que-comisiones-cobran-al-invertir-en-gbm\",\n  \"sourceCapturedAt\": \"2026-11-29\",\n  \"notes\": \"Revisión de la fuente\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('2xx', () => pm.expect(pm.response.code).to.be.below(300));",
+              "if (pm.response.code < 300) {",
+              "  pm.environment.set('ratebook_publication_id', pm.response.json().id);",
+              "  pm.environment.set('ratebook_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Editar borrador (línea de tiempo completa)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{ratebook_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications/{{ratebook_publication_id}}"
+        },
+        "description": "Se envía el ámbito completo. Tasas y montos SIEMPRE como texto (\"0.0025\"): un número o un campo desconocido es 400. Las reglas de negocio (escalones sin huecos, vigencias, IVA solo en BMV/SIC, dominio oficial) responden 422 con cada violación. Si el cambio toca fechas ya iniciadas, retroactiveReason es obligatorio.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceReference\": \"GBM: ¿Qué comisiones cobran al invertir en GBM? (FAQ)\",\n  \"sourceUrl\": \"https://gbm.com/faqs/que-comisiones-cobran-al-invertir-en-gbm\",\n  \"sourceCapturedAt\": \"2026-11-29\",\n  \"notes\": \"Escalones por promedio operado de 3 meses\",\n  \"plans\": [\n    {\n      \"planCode\": \"STANDARD\",\n      \"displayName\": \"GBM Trading MX\",\n      \"eligibility\": \"MX_RESIDENTS_ONLY\"\n    }\n  ],\n  \"feeRules\": [\n    {\n      \"planCode\": \"STANDARD\",\n      \"market\": \"MX_BMV\",\n      \"instrument\": \"ANY\",\n      \"component\": \"COMMISSION_PCT\",\n      \"side\": \"ANY\",\n      \"liquidityRole\": \"ANY\",\n      \"tierBasis\": \"AVG_TRADED_3M\",\n      \"tierUnit\": \"MXN\",\n      \"tierLower\": \"0\",\n      \"tierLowerInclusive\": true,\n      \"tierUpper\": \"1000000\",\n      \"tierUpperInclusive\": true,\n      \"rate\": \"0.0025\",\n      \"currency\": \"MXN\",\n      \"rounding\": \"TRUNCATE_2\",\n      \"vatApplies\": true,\n      \"vatBase\": \"RAW\",\n      \"validFrom\": \"2026-11-29\"\n    },\n    {\n      \"planCode\": \"STANDARD\",\n      \"market\": \"MX_BMV\",\n      \"instrument\": \"ANY\",\n      \"component\": \"COMMISSION_PCT\",\n      \"side\": \"ANY\",\n      \"liquidityRole\": \"ANY\",\n      \"tierBasis\": \"AVG_TRADED_3M\",\n      \"tierUnit\": \"MXN\",\n      \"tierLower\": \"1000000\",\n      \"tierLowerInclusive\": false,\n      \"tierUpper\": \"3000000\",\n      \"tierUpperInclusive\": true,\n      \"rate\": \"0.0020\",\n      \"currency\": \"MXN\",\n      \"rounding\": \"TRUNCATE_2\",\n      \"vatApplies\": true,\n      \"vatBase\": \"RAW\",\n      \"validFrom\": \"2026-11-29\"\n    },\n    {\n      \"planCode\": \"STANDARD\",\n      \"market\": \"MX_BMV\",\n      \"instrument\": \"ANY\",\n      \"component\": \"COMMISSION_PCT\",\n      \"side\": \"ANY\",\n      \"liquidityRole\": \"ANY\",\n      \"tierBasis\": \"AVG_TRADED_3M\",\n      \"tierUnit\": \"MXN\",\n      \"tierLower\": \"3000000\",\n      \"tierLowerInclusive\": false,\n      \"tierUpper\": \"5000000\",\n      \"tierUpperInclusive\": true,\n      \"rate\": \"0.0015\",\n      \"currency\": \"MXN\",\n      \"rounding\": \"TRUNCATE_2\",\n      \"vatApplies\": true,\n      \"vatBase\": \"RAW\",\n      \"validFrom\": \"2026-11-29\"\n    },\n    {\n      \"planCode\": \"STANDARD\",\n      \"market\": \"MX_BMV\",\n      \"instrument\": \"ANY\",\n      \"component\": \"COMMISSION_PCT\",\n      \"side\": \"ANY\",\n      \"liquidityRole\": \"ANY\",\n      \"tierBasis\": \"AVG_TRADED_3M\",\n      \"tierUnit\": \"MXN\",\n      \"tierLower\": \"5000000\",\n      \"tierLowerInclusive\": false,\n      \"tierUpper\": \"10000000\",\n      \"tierUpperInclusive\": true,\n      \"rate\": \"0.00125\",\n      \"currency\": \"MXN\",\n      \"rounding\": \"TRUNCATE_2\",\n      \"vatApplies\": true,\n      \"vatBase\": \"RAW\",\n      \"validFrom\": \"2026-11-29\"\n    },\n    {\n      \"planCode\": \"STANDARD\",\n      \"market\": \"MX_BMV\",\n      \"instrument\": \"ANY\",\n      \"component\": \"COMMISSION_PCT\",\n      \"side\": \"ANY\",\n      \"liquidityRole\": \"ANY\",\n      \"tierBasis\": \"AVG_TRADED_3M\",\n      \"tierUnit\": \"MXN\",\n      \"tierLower\": \"10000000\",\n      \"tierLowerInclusive\": false,\n      \"tierUpper\": null,\n      \"tierUpperInclusive\": true,\n      \"rate\": \"0.0010\",\n      \"currency\": \"MXN\",\n      \"rounding\": \"TRUNCATE_2\",\n      \"vatApplies\": true,\n      \"vatBase\": \"RAW\",\n      \"validFrom\": \"2026-11-29\"\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.environment.set('ratebook_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Descartar borrador",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{ratebook_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications/{{ratebook_publication_id}}"
+        },
+        "description": "Solo borradores. Requiere RATEBOOK_WRITE e If-Match."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 Retirar la versión vigente",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{ratebook_etag}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/broker-fees/GBM/publications/{{ratebook_publication_id}}/withdraw"
+        },
+        "description": "Sin reemplazo: el broker queda sin tarifa publicada y los consumidores no reciben tasa. Úsalo solo para una publicación equivocada; para corregir, publica otra versión.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Publicación equivocada\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.environment.set('ratebook_etag', pm.response.headers.get('ETag'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 Estado de reglas fiscales MX",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/ratebook/tax-rules/MX"
+        },
+        "description": "IVA de corretaje, ISR cedular anual y retenciones de dividendos. La carga inicial llega como borrador; publícala con los pasos 2 y 3 cambiando broker-fees/GBM por tax-rules/MX."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

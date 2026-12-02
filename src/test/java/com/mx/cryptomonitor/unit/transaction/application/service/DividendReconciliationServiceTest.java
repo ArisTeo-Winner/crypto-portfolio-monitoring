@@ -50,7 +50,10 @@ class DividendReconciliationServiceTest {
             transactionRepository,
             new DividendEntitlementCalculator(),
             new DividendTaxCalculator(),
-            idempotencyService);
+            idempotencyService,
+            new com.mx.cryptomonitor.transaction.application.service.DividendWithholdingRateResolver(
+                org.mockito.Mockito.mock(com.mx.cryptomonitor.ratebook.api.RateQueryPort.class),
+                new DividendTaxCalculator()));
   }
 
   private DividendDetail accruedDividend(UUID dividendTxId, BigDecimal gross, BigDecimal dps) {

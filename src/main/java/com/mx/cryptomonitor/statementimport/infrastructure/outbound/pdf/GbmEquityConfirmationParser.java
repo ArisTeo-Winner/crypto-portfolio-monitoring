@@ -20,7 +20,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Parsea el comprobante de operacion de renta variable de GBM casa de bolsa (MXN): una operacion
- * por comprobante, con comision (0.25%) e IVA (16% sobre la comision).
+ * por comprobante, con comision (la tasa de su escalon, 0.10 % a 0.25 %, impresa en el comprobante)
+ * e IVA (16% sobre la comision).
  *
  * <p>ANDAMIAJE: los patrones estan calibrados contra un ejemplo sintetico basado en la captura del
  * ticket FMTY 14 (no contra un PDF real todavia). Cuando llegue el comprobante/estado real de GBM
@@ -40,6 +41,10 @@ public class GbmEquityConfirmationParser implements GbmEquityConfirmationParserP
       Pattern.compile("Precio por t[ií]tulo\\s+\\$?([\\d,]+\\.\\d+)");
   private static final Pattern COMMISSION_PATTERN =
       Pattern.compile("Comisi[oó]n\\s+[\\d.]+%\\s+\\$?([\\d,]+\\.\\d+)");
+  // ADR-0047 F0: la tasa que GBM cobró, impresa junto a la comisión ("Comisión 0.20% $3.10"). GBM
+  // cobra por escalones según lo operado en 3 meses: no siempre es 0.25 %.
+  private static final Pattern COMMISSION_RATE_PATTERN =
+      Pattern.compile("Comisi[oó]n\\s+(\\d+(?:\\.\\d+)?)\\s*%");
   private static final Pattern IVA_PATTERN =
       Pattern.compile("IVA\\s+\\d+%\\s+\\$?([\\d,]+\\.\\d+)");
   private static final Pattern TOTAL_PATTERN =
@@ -82,6 +87,7 @@ public class GbmEquityConfirmationParser implements GbmEquityConfirmationParserP
                     new InvalidStatementDocumentException(
                         "No se encontro el Precio por titulo en el comprobante GBM"));
     BigDecimal commission = findAmount(fullText, COMMISSION_PATTERN).orElse(BigDecimal.ZERO);
+    BigDecimal commissionRatePercent = findAmount(fullText, COMMISSION_RATE_PATTERN).orElse(null);
     BigDecimal iva = findAmount(fullText, IVA_PATTERN).orElse(BigDecimal.ZERO);
     BigDecimal totalAmount =
         findAmount(fullText, TOTAL_PATTERN)
@@ -106,7 +112,8 @@ public class GbmEquityConfirmationParser implements GbmEquityConfirmationParserP
         totalAmount,
         contrato,
         folio,
-        tradeDate);
+        tradeDate,
+        commissionRatePercent);
   }
 
   private void validateEntity(String fullText) {

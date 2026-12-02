@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketZoneQueryPort;
 import com.mx.cryptomonitor.transaction.application.dto.request.DividendTransactionRequest;
+import com.mx.cryptomonitor.transaction.application.dto.response.TransactionResponse;
 import com.mx.cryptomonitor.transaction.application.port.in.DividendAccrualUseCase;
 import com.mx.cryptomonitor.transaction.application.port.in.TransactionCommandUseCase;
 import com.mx.cryptomonitor.transaction.domain.dividend.DividendEntitlementCalculator;
@@ -54,6 +55,8 @@ public class DividendAccrualService implements DividendAccrualUseCase {
   private final DividendTaxCalculator taxCalculator;
   private final TransactionCommandUseCase transactionCommand;
   private final MarketZoneQueryPort marketZoneQuery;
+  private final DividendWithholdingRateResolver withholdingRates;
+  private final RateStampService rateStamps;
 
   @Override
   public int accrue(
@@ -90,6 +93,10 @@ public class DividendAccrualService implements DividendAccrualUseCase {
           currency,
           exchange);
     }
+    // ADR-0047 D6: la retención sale de las reglas vigentes en la fecha de pago.
+    LocalDate withholdingDate = paymentDate != null ? paymentDate : exDividendDate;
+    DividendWithholdingRateResolver.ResolvedWithholding withholding =
+        withholdingRates.resolve(originCountry, withholdingDate);
     int created = 0;
     for (Map.Entry<UUID, BigDecimal> holder : entitled.entrySet()) {
       UUID userId = holder.getKey();
@@ -100,7 +107,12 @@ public class DividendAccrualService implements DividendAccrualUseCase {
       }
       try {
         DividendTaxBreakdown tax =
-            taxCalculator.cashDividend(holder.getValue(), dividendPerShare, originCountry);
+            taxCalculator.cashDividend(
+                holder.getValue(),
+                dividendPerShare,
+                withholding.sourceRate(),
+                withholding.localRate(),
+                withholding.localOnGross());
         DividendTransactionRequest request =
             new DividendTransactionRequest(
                 symbol,
@@ -115,11 +127,23 @@ public class DividendAccrualService implements DividendAccrualUseCase {
                 currency,
                 exchange,
                 dividendPerShare);
-        transactionCommand.registerDividendTransaction(
-            userId,
-            request,
-            idempotencyKey(symbol, exDividendDate, userId),
-            DividendOrigin.ACCRUED);
+        TransactionResponse registered =
+            transactionCommand.registerDividendTransaction(
+                userId,
+                request,
+                idempotencyKey(symbol, exDividendDate, userId),
+                DividendOrigin.ACCRUED);
+        if (registered != null && registered.transactionId() != null) {
+          rateStamps.stampDividend(
+              registered.transactionId(),
+              withholding.condition(),
+              withholding.sourceRate(),
+              withholding.localRate(),
+              withholding.sourcePublicationId(),
+              withholding.localPublicationId(),
+              withholding.rules(),
+              withholdingDate);
+        }
         created++;
       } catch (RuntimeException ex) {
         log.error(

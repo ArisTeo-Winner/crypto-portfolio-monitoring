@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -52,6 +53,7 @@ import com.mx.cryptomonitor.transaction.domain.friction.BrokerTicket;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionBreakdown;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionCalculator;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionSide;
+import com.mx.cryptomonitor.transaction.domain.friction.ManualIvaPolicy;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.DividendDetail;
 import com.mx.cryptomonitor.transaction.domain.model.DividendOrigin;
@@ -102,6 +104,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   private final AssetCatalogRefreshPort assetCatalogRefreshPort;
   private final ApplicationEventPublisher eventPublisher;
   private final DividendReconciliationUseCase dividendReconciliationUseCase;
+  private final RatebookFrictionService ratebookFriction;
 
   @Value("${catalog.icon.pull-once.enabled:true}")
   private boolean iconPullOnceEnabled;
@@ -116,6 +119,11 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   @Override
   public TransactionResponse registerBuyTransaction(
       UUID userId, BuyTransactionRequest request, String idempotencyKey) {
+    // Antes de registrar: un desglose inválido no debe dejar la operación guardada.
+    ManualIvaPolicy.validate(
+        request.brokerCommission(),
+        request.brokerIva(),
+        vatCapFor(request.brokerIva(), request.transactionDate()));
     TransactionResponse response =
         registerWithIdempotency(
             userId,
@@ -140,6 +148,10 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   @Override
   public TransactionResponse registerSellTransaction(
       UUID userId, SellTransactionRequest request, String idempotencyKey) {
+    ManualIvaPolicy.validate(
+        request.brokerCommission(),
+        request.brokerIva(),
+        vatCapFor(request.brokerIva(), request.transactionDate()));
     TransactionResponse response =
         registerWithIdempotency(
             userId,
@@ -188,6 +200,14 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     }
   }
 
+  /**
+   * Tope de la tasa del IVA capturado (ADR-0047 F2): la general publicada en la fecha de la
+   * operación. Sin IVA no hay nada que topar y no se consulta el tarifario.
+   */
+  private BigDecimal vatCapFor(BigDecimal iva, OffsetDateTime transactionDate) {
+    return iva == null || iva.signum() <= 0 ? null : ratebookFriction.maxVatRate(transactionDate);
+  }
+
   private FrictionBreakdown manualBreakdown(
       FrictionSide side,
       BigDecimal quantity,
@@ -212,6 +232,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         .ifPresent(
             transaction -> {
               transaction.applyFriction(breakdown);
+              transaction.flagIvaOutsideMexico();
               transactionRepository.save(transaction);
             });
   }
@@ -389,21 +410,32 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   public TransactionResponse registerImportedStockTransaction(
       UUID userId, ImportedStockTransactionRequest request, String idempotencyKey) {
     FrictionSide side = request.buy() ? FrictionSide.BUY : FrictionSide.SELL;
-    FrictionBreakdown breakdown =
+    RatebookFrictionService.PricedFriction priced =
         switch (request.brokerKind()) {
-          case GBM_MX_EQUITY -> frictionCalculator.calculate(
-              BrokerTicket.gbmMexicanEquity(
-                  side, request.quantity(), request.pricePerUnit(), request.netAmount()));
-          case DRIVEWEALTH -> frictionCalculator.calculate(
-              BrokerTicket.driveWealth(
-                  side,
-                  request.quantity(),
-                  request.principalAmount(),
-                  request.commission(),
-                  request.transactionFee(),
-                  request.otherFees(),
-                  request.netAmount()));
+          // ADR-0047 F2: tarifa publicada y escalón del usuario; manda la tasa del comprobante (F0).
+          case GBM_MX_EQUITY -> ratebookFriction.priceGbmMexicanEquity(
+              userId,
+              side,
+              request.quantity(),
+              request.pricePerUnit(),
+              request.commissionRate(),
+              request.netAmount(),
+              request.exchange(),
+              request.transactionDate());
+          // DriveWealth imprime cada cargo: se leen del comprobante, no se calculan.
+          case DRIVEWEALTH -> new RatebookFrictionService.PricedFriction(
+              frictionCalculator.calculate(
+                  BrokerTicket.driveWealth(
+                      side,
+                      request.quantity(),
+                      request.principalAmount(),
+                      request.commission(),
+                      request.transactionFee(),
+                      request.otherFees(),
+                      request.netAmount())),
+              null);
         };
+    FrictionBreakdown breakdown = priced.breakdown();
 
     String assetName =
         (request.assetName() == null || request.assetName().isBlank())
@@ -441,6 +473,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
           case DRIVEWEALTH -> ImportSource.DRIVEWEALTH;
           case GBM_MX_EQUITY -> ImportSource.GBM_EQUITY;
         };
+    AtomicBoolean frictionApplied = new AtomicBoolean(false);
     boolean settlementApplied =
         transactionRepository
             .findByTransactionIdAndUserId(response.transactionId(), userId)
@@ -452,6 +485,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                       !transaction.hasSettledAmount() && request.netAmount() != null;
                   if (fillSettlement || transaction.getImportSource() != source) {
                     transaction.applyFriction(breakdown);
+                    frictionApplied.set(true);
                   }
                   transaction.setImportSource(source);
                   if (fillSettlement) {
@@ -472,6 +506,10 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                   return fillSettlement;
                 })
             .orElse(false);
+    if (frictionApplied.get() && priced.stamp() != null) {
+      // ADR-0047 D6: sello y aviso de uso en una transacción propia, con el evento en el outbox.
+      ratebookFriction.stamp(userId, response.transactionId(), priced.stamp());
+    }
     if (settlementApplied) {
       // El registro ya reconcilió con el costo derivado; el neto del comprobante lo cambia.
       resyncUserLedger(userId);
@@ -664,6 +702,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     transactionType, request.quantity(), transaction.getPricePerUnit()));
             moveOperationDate(transaction, request);
             applyFrictionOnUpdate(transaction, transactionType, request);
+            transaction.flagIvaOutsideMexico();
             applySettlementOnUpdate(
                 transaction, request, previousQuantity, previousPrice, previousFee);
             transaction.setNotes(request.notes());
@@ -801,7 +840,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         netAmount,
         adjustedUnitPrice,
         perUnitFriction,
-        transaction.getReviewStatus());
+        transaction.getReviewStatus(),
+        transaction.getReviewReason() != null ? transaction.getReviewReason().name() : null);
   }
 
   public List<TransactionResponse> getTransactionsByUser(UUID userId) {
@@ -1077,6 +1117,13 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     if (hasSplit && !("BUY".equals(transactionType) || "SELL".equals(transactionType))) {
       throw new InvalidTransactionException(
           "El desglose de comision/IVA solo aplica a transacciones BUY o SELL");
+    }
+    if (hasSplit) {
+      // ADR-0047 F2: el tope es la tasa general publicada en la fecha de la operación.
+      ManualIvaPolicy.validate(
+          request.brokerCommission(),
+          request.brokerIva(),
+          vatCapFor(request.brokerIva(), request.transactionDate()));
     }
     if ("TRANSFER".equals(transactionType)) {
       if (request.transferType() == null || request.transferType().isBlank()) {

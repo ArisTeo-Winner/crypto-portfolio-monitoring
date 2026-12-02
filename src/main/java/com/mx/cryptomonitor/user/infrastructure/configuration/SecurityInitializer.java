@@ -91,7 +91,23 @@ public class SecurityInitializer {
                 null,
                 "Publicar calendario de mercado",
                 "MARKET_CALENDAR_PUBLISH",
-                "Publica o retira el calendario oficial y registra ajustes de un día"));
+                "Publica o retira el calendario oficial y registra ajustes de un día"),
+            // ADR-0047: tarifario oficial (comisiones por broker, IVA, ISR y retenciones).
+            new Permission(
+                null,
+                "Ver tarifario",
+                "RATEBOOK_READ",
+                "Consulta las versiones del tarifario, sus borradores y su historial"),
+            new Permission(
+                null,
+                "Preparar tarifario",
+                "RATEBOOK_WRITE",
+                "Crea, edita y descarta borradores del tarifario"),
+            new Permission(
+                null,
+                "Publicar tarifario",
+                "RATEBOOK_PUBLISH",
+                "Publica o retira versiones del tarifario"));
     Set<Permission> ensured = new HashSet<>();
     for (Permission permission : required) {
       Permission stored =

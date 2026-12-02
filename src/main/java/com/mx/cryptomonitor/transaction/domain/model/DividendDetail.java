@@ -62,4 +62,34 @@ public class DividendDetail {
 
   @Column(name = "created_at", nullable = false)
   private OffsetDateTime createdAt;
+
+  // ADR-0047 D6: con qué reglas calculó el sistema la retención de este pago.
+  @Column(name = "withholding_condition", length = 16)
+  private String withholdingCondition;
+
+  @Column(name = "source_withholding_rate", precision = 9, scale = 6)
+  private BigDecimal sourceWithholdingRate;
+
+  @Column(name = "local_withholding_rate", precision = 9, scale = 6)
+  private BigDecimal localWithholdingRate;
+
+  @Column(name = "source_rule_publication_id")
+  private UUID sourceRulePublicationId;
+
+  @Column(name = "local_rule_publication_id")
+  private UUID localRulePublicationId;
+
+  /** Sella las tasas de retención usadas en este pago. */
+  public void stampWithholding(
+      String condition,
+      BigDecimal sourceRate,
+      BigDecimal localRate,
+      UUID sourcePublicationId,
+      UUID localPublicationId) {
+    this.withholdingCondition = condition;
+    this.sourceWithholdingRate = sourceRate;
+    this.localWithholdingRate = localRate;
+    this.sourceRulePublicationId = sourcePublicationId;
+    this.localRulePublicationId = localPublicationId;
+  }
 }

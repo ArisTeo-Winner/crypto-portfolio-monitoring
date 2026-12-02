@@ -12,6 +12,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mx.cryptomonitor.transaction.domain.friction.FrictionBreakdown;
+import com.mx.cryptomonitor.transaction.domain.friction.ReviewReason;
 import com.mx.cryptomonitor.transaction.domain.friction.ReviewStatus;
 import com.mx.cryptomonitor.user.domain.model.User;
 
@@ -102,6 +103,10 @@ public class Transaction {
   @Enumerated(EnumType.STRING)
   private ReviewStatus reviewStatus;
 
+  @Column(name = "review_reason", length = 30)
+  @Enumerated(EnumType.STRING)
+  private ReviewReason reviewReason;
+
   // ADR-0045 D1: lo que dice el comprobante. settledAmount, si existe, ES el costo o lo recibido.
   @Column(name = "settled_amount", precision = 19, scale = 4)
   private BigDecimal settledAmount;
@@ -118,6 +123,20 @@ public class Transaction {
 
   @Column(name = "settlement_date")
   private LocalDate settlementDate;
+
+  // ADR-0047 D6: tasas con las que el sistema calculó la fricción. Nulas si los montos los capturó
+  // el usuario.
+  @Column(name = "applied_commission_rate", precision = 12, scale = 8)
+  private BigDecimal appliedCommissionRate;
+
+  @Column(name = "applied_vat_rate", precision = 9, scale = 6)
+  private BigDecimal appliedVatRate;
+
+  @Column(name = "applied_fee_publication_id")
+  private UUID appliedFeePublicationId;
+
+  @Column(name = "applied_tax_publication_id")
+  private UUID appliedTaxPublicationId;
 
   @Builder.Default
   @Column(name = "import_source", length = 20, nullable = false)
@@ -202,6 +221,44 @@ public class Transaction {
     this.brokerIva = breakdown.brokerIva();
     this.otherFees = breakdown.otherFees();
     this.reviewStatus = breakdown.reviewStatus();
+    this.reviewReason = null;
+    // Montos nuevos: el sello anterior ya no los describe. Quien los calculó con el tarifario
+    // vuelve a sellar enseguida (stampRates).
+    clearRateStamp();
+  }
+
+  /** Guarda con qué tasas calculó el sistema la fricción (ADR-0047 D6). */
+  public void stampRates(RateStamp stamp) {
+    this.appliedCommissionRate = stamp.commissionRate();
+    this.appliedVatRate = stamp.vatRate();
+    this.appliedFeePublicationId = stamp.feePublicationId();
+    this.appliedTaxPublicationId = stamp.taxPublicationId();
+  }
+
+  public void clearRateStamp() {
+    this.appliedCommissionRate = null;
+    this.appliedVatRate = null;
+    this.appliedFeePublicationId = null;
+    this.appliedTaxPublicationId = null;
+  }
+
+  /**
+   * Un IVA en una operación fuera de México se acepta, porque manda el comprobante, pero queda en
+   * revisión con su motivo (ADR-0005 rev. 2026-11-29). Si ya no aplica, se quita ese motivo.
+   */
+  public void flagIvaOutsideMexico() {
+    String currency = pricingCurrency();
+    boolean outsideMexico =
+        brokerIva != null
+            && brokerIva.signum() > 0
+            && (currency == null || !"MXN".equalsIgnoreCase(currency.trim()));
+    if (outsideMexico) {
+      this.reviewStatus = ReviewStatus.REQUIERE_REVISION;
+      this.reviewReason = ReviewReason.IVA_OUTSIDE_MX;
+    } else if (reviewReason == ReviewReason.IVA_OUTSIDE_MX) {
+      this.reviewReason = null;
+      this.reviewStatus = ReviewStatus.OK;
+    }
   }
 
   /**
@@ -214,6 +271,8 @@ public class Transaction {
     this.brokerIva = null;
     this.otherFees = null;
     this.reviewStatus = null;
+    this.reviewReason = null;
+    clearRateStamp();
   }
 
   /**

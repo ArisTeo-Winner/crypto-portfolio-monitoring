@@ -6,6 +6,25 @@
 **Módulo:** `transaction` (DTOs `application.dto.request`, `application.service`, dominio `friction`)
 **Relacionado:** [[ADR-0003]] (fee = fuente de verdad + desglose de auditoría), [[ADR-0004]] (perUnitFriction derivado)
 
+> **Revisión 2026-11-29: validación del IVA.** El alta y la edición manual aceptaban cualquier IVA,
+> incluso 7.00 de IVA sobre 0.10 de comisión en una compra en dólares (WETO), que quedaba como `OK` y
+> movía el costo. Desde esta revisión:
+>
+> - **Reglas duras, en cualquier mercado (400):** no hay IVA sin comisión, y el IVA no pasa del 16 %
+>   de la comisión más un centavo de redondeo. La tasa de la franja fronteriza (8 %) queda por debajo
+>   del tope. La regla vive en `ManualIvaPolicy`; se valida antes de registrar y en la edición.
+> - **IVA en una operación fuera de México (moneda distinta de MXN):** se acepta, porque manda el
+>   comprobante, pero queda `REQUIERE_REVISION` con `review_reason = IVA_OUTSIDE_MX` (migración
+>   `V2026_11_29_02`). El detalle lo expone en `frictionBreakdown.reviewReason`. Si el IVA se quita,
+>   el motivo se borra.
+> - Lo que decide el IVA es dónde se presta el servicio de corretaje (casa de bolsa mexicana en BMV o
+>   SIC: sí; orden ejecutada en EUA: no). Mientras la operación no traiga su bolsa, la señal es la
+>   moneda.
+> - El frontend debe mostrar el campo IVA solo en operaciones en MXN, y en USD tras "Mi comprobante
+>   trae IVA".
+> - No cambia ningún cálculo fiscal ([[ADR-0017]], [[ADR-0031]]) ni los importadores: GBM recalcula
+>   el IVA con la regla de [[ADR-0003]] y DriveWealth no lo trae.
+
 ## Context
 
 El alta manual (`POST /api/v1/me/transactions/buy` y `/sell`) aceptaba **solo un `fee`

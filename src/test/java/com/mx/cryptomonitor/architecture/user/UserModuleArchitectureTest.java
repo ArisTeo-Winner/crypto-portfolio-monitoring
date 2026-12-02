@@ -86,7 +86,8 @@ class UserModuleArchitectureTest {
               "..shared.infrastructure.security.ratelimit..",
               "..portfolio.infrastructure.outbound.redis..",
               "..marketdata.infrastructure.outbound..",
-              "..asset.infrastructure.outbound.redis..")
+              "..asset.infrastructure.outbound.redis..",
+              "..ratebook.infrastructure.outbound.cache..")
           .should()
           .dependOnClassesThat()
           .belongToAnyOf(StringRedisTemplate.class);

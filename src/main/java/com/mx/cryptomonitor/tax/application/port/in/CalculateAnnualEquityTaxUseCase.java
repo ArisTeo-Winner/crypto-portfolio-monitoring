@@ -21,6 +21,10 @@ public interface CalculateAnnualEquityTaxUseCase {
   /**
    * Resultado de un régimen. {@code cedularRate}/{@code estimatedTax} son nulos cuando el régimen
    * aún no define tasa en esta fase (US_EQUITY: acreditamiento en F2).
+   *
+   * <p>Sello de la tasa (ADR-0047 D6): {@code rateSource} dice de dónde salió la tasa cedular
+   * ({@code RATEBOOK}: regla publicada; {@code CONFIGURATION}: propiedades, mientras conviven) y,
+   * si salió del tarifario, con qué versión.
    */
   record RegimeTaxLine(
       String regime,
@@ -33,7 +37,40 @@ public interface CalculateAnnualEquityTaxUseCase {
       BigDecimal cedularRate,
       BigDecimal estimatedTax,
       String custody,
-      boolean requiresReview) {
+      boolean requiresReview,
+      String rateSource,
+      UUID ratePublicationId,
+      Integer rateVersion) {
+
+    /** Compat: sin sello de la tasa (antes de ADR-0047 F2). */
+    public RegimeTaxLine(
+        String regime,
+        String currency,
+        BigDecimal grossGain,
+        BigDecimal grossLoss,
+        BigDecimal netResult,
+        BigDecimal taxableBase,
+        BigDecimal lossCarryforward,
+        BigDecimal cedularRate,
+        BigDecimal estimatedTax,
+        String custody,
+        boolean requiresReview) {
+      this(
+          regime,
+          currency,
+          grossGain,
+          grossLoss,
+          netResult,
+          taxableBase,
+          lossCarryforward,
+          cedularRate,
+          estimatedTax,
+          custody,
+          requiresReview,
+          null,
+          null,
+          null);
+    }
 
     /** Compat: sin custodia ni marca de revisión (antes de ADR-0040 F5). */
     public RegimeTaxLine(

@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.transaction.domain.repository;
 
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -73,4 +74,17 @@ public interface TransactionRepository
           + " WHERE t.compositeFigi IS NOT NULL AND t.assetType IN :assetTypes")
   List<UUID> findPortfolioEntryIdsWithIdentity(
       @Param("assetTypes") Collection<AssetType> assetTypes);
+
+  /**
+   * Compras y ventas del usuario en una ventana: (broker, moneda, monto, cantidad). Insumo del
+   * escalón de comisión (ADR-0047 D2); usa el índice (user_id, broker, transaction_date).
+   */
+  @Query(
+      "SELECT t.broker, t.currency, t.totalValue, t.quantity FROM Transaction t"
+          + " WHERE t.user.id = :userId AND t.transactionType IN ('BUY', 'SELL')"
+          + " AND t.transactionDate >= :from AND t.transactionDate < :to")
+  List<Object[]> findTierTrades(
+      @Param("userId") UUID userId,
+      @Param("from") OffsetDateTime from,
+      @Param("to") OffsetDateTime to);
 }

@@ -39,7 +39,11 @@ public final class GbmFrictionCalculator implements FrictionCalculator {
   public FrictionBreakdown calculate(BrokerTicket ticket) {
     return switch (ticket.kind()) {
       case GBM_MX_EQUITY -> mexicanEquity(
-          ticket.side(), ticket.quantity(), ticket.unitPrice(), ticket.reportedTotal());
+          ticket.side(),
+          ticket.quantity(),
+          ticket.unitPrice(),
+          ticket.commissionRate(),
+          ticket.reportedTotal());
       case DRIVEWEALTH -> driveWealth(
           ticket.side(),
           ticket.quantity(),
@@ -78,6 +82,30 @@ public final class GbmFrictionCalculator implements FrictionCalculator {
     return build(side, quantity, money(rawGross), commission, iva, BigDecimal.ZERO, reportedTotal);
   }
 
+  /**
+   * Desglose de un comprobante cuya comisión e IVA ya calculó el tarifario (ADR-0047 D6). El bruto
+   * se calcula igual que en {@link #mexicanEquity}, y el total se valida contra el comprobante con
+   * la misma tolerancia.
+   */
+  public FrictionBreakdown priced(
+      FrictionSide side,
+      BigDecimal quantity,
+      BigDecimal unitPrice,
+      BigDecimal commission,
+      BigDecimal iva,
+      BigDecimal otherFees,
+      BigDecimal reportedTotal) {
+    BigDecimal rawGross = amount(quantity).multiply(amount(unitPrice));
+    return build(
+        side,
+        quantity,
+        money(rawGross),
+        money(amount(commission)),
+        money(amount(iva)),
+        amount(otherFees),
+        reportedTotal);
+  }
+
   public FrictionBreakdown driveWealth(
       FrictionSide side,
       BigDecimal quantity,
@@ -111,6 +139,7 @@ public final class GbmFrictionCalculator implements FrictionCalculator {
       BigDecimal iva,
       BigDecimal otherFees,
       BigDecimal reportedTotal) {
+    ManualIvaPolicy.validate(commission, iva);
     BigDecimal gross = money(amount(quantity).multiply(amount(unitPrice)));
     return build(
         side,

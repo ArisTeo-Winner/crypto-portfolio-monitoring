@@ -1,5 +1,7 @@
 package com.mx.cryptomonitor.statementimport.application.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -27,8 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Importa comprobantes de renta variable de GBM casa de bolsa (MXN). Opcion 2 del wiring de
- * friccion: el modulo transaction recalcula comision (0.25%) e IVA (16%) desde qty*precio y valida
- * contra el total reportado (netAmount), por eso aqui no se envian comision/IVA crudos.
+ * friccion: el modulo transaction recalcula comision e IVA (16%) desde qty*precio y valida contra el
+ * total reportado (netAmount), por eso aqui no se envian comision/IVA crudos. La tasa de comision es
+ * la impresa en el comprobante (ADR-0047 F0); sin ella, la configurada.
  */
 @Slf4j
 @Service
@@ -40,6 +43,10 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
   private static final String CURRENCY_MXN = "MXN";
   // ADR-0013: la casa de bolsa nacional reporta en hora oficial de la plaza mexicana.
   private static final String EXECUTION_ZONE = "America/Mexico_City";
+  private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
+  // Tope de una tasa de corretaje leída del comprobante: más de 1 % es un error de lectura.
+  private static final BigDecimal MAX_COMMISSION_PERCENT = BigDecimal.ONE;
+  private static final int RATE_SCALE = 8;
 
   private final GbmEquityConfirmationParserPort confirmationParser;
   private final TransactionCommandUseCase transactionCommandUseCase;
@@ -103,7 +110,9 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
               null,
               null,
               row.totalAmount(),
-              ImportedBrokerKind.GBM_MX_EQUITY);
+              ImportedBrokerKind.GBM_MX_EQUITY,
+              null,
+              commissionRateOf(row));
       TransactionResponse response =
           transactionCommandUseCase.registerImportedStockTransaction(
               userId, request, idempotencyKey);
@@ -118,5 +127,24 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
       return new StatementImportResult(
           document.fileName(), 0, 0, 0, 1, List.of("Error al registrar: " + ex.getMessage()));
     }
+  }
+
+  /**
+   * ADR-0047 F0: la tasa impresa ("Comisión 0.20%") como fracción (0.0020). GBM cobra 0.10 % a
+   * 0.25 % según lo operado en 3 meses; sin esta tasa el sistema suponía siempre 0.25 %. Fuera de
+   * (0, 1 %] se descarta como lectura errónea y se usa la configurada.
+   */
+  static BigDecimal commissionRateOf(ParsedGbmEquityConfirmationRow row) {
+    BigDecimal percent = row.commissionRatePercent();
+    if (percent == null) {
+      return null;
+    }
+    if (percent.signum() <= 0 || percent.compareTo(MAX_COMMISSION_PERCENT) > 0) {
+      log.warn(
+          "Tasa de comision fuera de rango en comprobante GBM: {}%; se usa la configurada",
+          percent.toPlainString());
+      return null;
+    }
+    return percent.divide(ONE_HUNDRED, RATE_SCALE, RoundingMode.HALF_UP);
   }
 }

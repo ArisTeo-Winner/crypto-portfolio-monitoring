@@ -105,7 +105,9 @@ class TransactionServiceTest {
             new com.mx.cryptomonitor.transaction.domain.friction.GbmFrictionCalculator(),
             assetCatalogRefreshPort,
             eventPublisher,
-            dividendReconciliationUseCase);
+            dividendReconciliationUseCase,
+            org.mockito.Mockito.mock(
+                com.mx.cryptomonitor.transaction.application.service.RatebookFrictionService.class));
     lenient()
         .when(assetCatalogQueryPort.findNameBySymbol(anyString()))
         .thenReturn(Optional.empty());

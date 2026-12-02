@@ -32,6 +32,35 @@ class FrictionCalculatorPortTest {
   }
 
   @Test
+  void gbmTicketUsesThePrintedRateOfItsTier() {
+    // ADR-0047 F0: 100 × 15.50 al 0.20 % = 3.10 de comisión, IVA 0.50, total 1,553.60.
+    var atPrintedRate =
+        port.calculate(
+            BrokerTicket.gbmMexicanEquity(
+                FrictionSide.BUY,
+                new BigDecimal("100"),
+                new BigDecimal("15.50"),
+                new BigDecimal("0.0020"),
+                new BigDecimal("1553.60")));
+
+    assertThat(atPrintedRate.brokerCommission()).isEqualByComparingTo("3.10");
+    assertThat(atPrintedRate.brokerIva()).isEqualByComparingTo("0.50");
+    assertThat(atPrintedRate.reviewStatus())
+        .isEqualTo(com.mx.cryptomonitor.transaction.domain.friction.ReviewStatus.OK);
+
+    // Con la tasa configurada (0.25 %) el mismo comprobante quedaba en revisión sin razón.
+    var atConfiguredRate =
+        port.calculate(
+            BrokerTicket.gbmMexicanEquity(
+                FrictionSide.BUY,
+                new BigDecimal("100"),
+                new BigDecimal("15.50"),
+                new BigDecimal("1553.60")));
+    assertThat(atConfiguredRate.reviewStatus())
+        .isEqualTo(com.mx.cryptomonitor.transaction.domain.friction.ReviewStatus.REQUIERE_REVISION);
+  }
+
+  @Test
   void driveWealthAndManualTicketsThroughThePortMatchTheDirectCalculation() {
     assertThat(
             port.calculate(

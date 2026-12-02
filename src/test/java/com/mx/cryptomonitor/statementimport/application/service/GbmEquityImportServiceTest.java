@@ -78,5 +78,39 @@ class GbmEquityImportServiceTest {
     // Opcion 2: comision/IVA/principal se recalculan dentro de transaction, no se envian crudos.
     assertThat(request.commission()).isNull();
     assertThat(request.principalAmount()).isNull();
+    // Sin tasa impresa en este comprobante: transaction usa la configurada.
+    assertThat(request.commissionRate()).isNull();
+  }
+
+  @Test
+  void thePrintedRateTravelsAsAFraction() {
+    // ADR-0047 F0: "Comisión 0.20%" → 0.0020.
+    assertThat(GbmEquityImportService.commissionRateOf(rowWithRate("0.20")))
+        .isEqualByComparingTo("0.0020");
+    assertThat(GbmEquityImportService.commissionRateOf(rowWithRate("0.125")))
+        .isEqualByComparingTo("0.00125");
+  }
+
+  @Test
+  void aMissingOrImplausibleRateFallsBackToTheConfiguredOne() {
+    assertThat(GbmEquityImportService.commissionRateOf(rowWithRate(null))).isNull();
+    assertThat(GbmEquityImportService.commissionRateOf(rowWithRate("0"))).isNull();
+    // Más de 1 % es una lectura errónea ("25" en lugar de "0.25").
+    assertThat(GbmEquityImportService.commissionRateOf(rowWithRate("25"))).isNull();
+  }
+
+  private static ParsedGbmEquityConfirmationRow rowWithRate(String percent) {
+    return new ParsedGbmEquityConfirmationRow(
+        "FMTY 14",
+        "Compra",
+        new BigDecimal("100"),
+        new BigDecimal("15.50"),
+        new BigDecimal("3.10"),
+        new BigDecimal("0.50"),
+        new BigDecimal("1553.60"),
+        "CI43HI02",
+        "102580702",
+        java.time.LocalDate.of(2026, 1, 2),
+        percent == null ? null : new BigDecimal(percent));
   }
 }

@@ -31,7 +31,54 @@ public record ImportedStockTransactionRequest(
     BigDecimal netAmount,
     ImportedBrokerKind brokerKind,
     // ADR-0045 D8: fecha de liquidación del comprobante; null si no la trae (GBM).
-    LocalDate settlementDate) {
+    LocalDate settlementDate,
+    // ADR-0047 F0: tasa de comisión impresa en el comprobante, como fracción (0.0020 = 0.20 %);
+    // null = la configurada.
+    BigDecimal commissionRate) {
+
+  /** Compat: sin tasa impresa. */
+  public ImportedStockTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      boolean buy,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      OffsetDateTime transactionDate,
+      LocalDateTime localExecutionTime,
+      String executionZoneId,
+      String notes,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal principalAmount,
+      BigDecimal commission,
+      BigDecimal transactionFee,
+      BigDecimal otherFees,
+      BigDecimal netAmount,
+      ImportedBrokerKind brokerKind,
+      LocalDate settlementDate) {
+    this(
+        assetSymbol,
+        assetName,
+        buy,
+        quantity,
+        pricePerUnit,
+        transactionDate,
+        localExecutionTime,
+        executionZoneId,
+        notes,
+        exchange,
+        broker,
+        currency,
+        principalAmount,
+        commission,
+        transactionFee,
+        otherFees,
+        netAmount,
+        brokerKind,
+        settlementDate,
+        null);
+  }
 
   /** Compat: sin fecha de liquidación. */
   public ImportedStockTransactionRequest(

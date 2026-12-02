@@ -8,6 +8,9 @@ contra el backend Spring Boot corriendo en Docker (`http://localhost:8080`).
 
 - `CryptoPortfolio_NuevosEndpoints.postman_collection.json` — colección v2.1.0
 - `CryptoPortfolio_Local.postman_environment.json` — environment "CryptoPortfolio Local"
+- `CryptoPortfolio_RatebookAdmin.postman_collection.json` — administración del tarifario
+  (ADR-0047): revisar y publicar la carga inicial, cambiar una tasa, retirar. Requiere
+  `admin_access_token` de un usuario con `ROLE_ADMIN` y permisos `RATEBOOK_*`.
 
 ## Uso
 

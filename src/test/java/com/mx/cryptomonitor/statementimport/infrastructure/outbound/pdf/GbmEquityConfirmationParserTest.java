@@ -60,4 +60,34 @@ class GbmEquityConfirmationParserTest {
     BigDecimal gross = row.quantity().multiply(row.unitPrice());
     assertThat(gross.add(row.commission()).add(row.iva())).isEqualByComparingTo(row.totalAmount());
   }
+
+  @Test
+  void readsThePrintedCommissionRate() {
+    assertThat(parser.parseText(SYNTHETIC_FMTY_TICKET).commissionRatePercent())
+        .isEqualByComparingTo("0.25");
+  }
+
+  @Test
+  void readsALowerTierRate() {
+    // ADR-0047 F0: con más de 1M operado en 3 meses GBM cobra 0.20 %.
+    String lowerTier =
+        SYNTHETIC_FMTY_TICKET
+            .replace("$1,554.49 MXN", "$1,553.60 MXN")
+            .replace("IVA 16% $0.620 MXN", "IVA 16% $0.50 MXN")
+            .replace("Comisión 0.25% $3.87 MXN", "Comisión 0.20% $3.10 MXN");
+
+    ParsedGbmEquityConfirmationRow row = parser.parseText(lowerTier);
+
+    assertThat(row.commissionRatePercent()).isEqualByComparingTo("0.20");
+    assertThat(row.commission()).isEqualByComparingTo("3.10");
+    assertThat(row.totalAmount()).isEqualByComparingTo("1553.60");
+  }
+
+  @Test
+  void aTicketWithoutAPrintedRateLeavesItEmpty() {
+    String withoutRate =
+        SYNTHETIC_FMTY_TICKET.replace("Comisión 0.25% $3.87 MXN", "Comisión $3.87 MXN");
+
+    assertThat(parser.parseText(withoutRate).commissionRatePercent()).isNull();
+  }
 }

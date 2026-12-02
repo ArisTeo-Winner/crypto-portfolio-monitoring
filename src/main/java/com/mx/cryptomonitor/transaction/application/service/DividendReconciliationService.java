@@ -49,6 +49,7 @@ public class DividendReconciliationService implements DividendReconciliationUseC
   private final DividendEntitlementCalculator entitlementCalculator;
   private final DividendTaxCalculator taxCalculator;
   private final TransactionIdempotencyService idempotencyService;
+  private final DividendWithholdingRateResolver withholdingRates;
 
   @Override
   @Transactional
@@ -81,15 +82,27 @@ public class DividendReconciliationService implements DividendReconciliationUseC
         removed++;
       } else if (detail.getAmountPerShare() != null) {
         Transaction tx = detail.getTransaction();
+        DividendWithholdingRateResolver.ResolvedWithholding withholding =
+            withholdingRates.resolve(
+                DividendOriginCountry.of(tx.getCurrency(), tx.getExchange()), paymentDateOf(tx));
         DividendTaxBreakdown tax =
             taxCalculator.cashDividend(
                 entitled,
                 detail.getAmountPerShare(),
-                DividendOriginCountry.of(tx.getCurrency(), tx.getExchange()));
+                withholding.sourceRate(),
+                withholding.localRate(),
+                withholding.localOnGross());
         if (tx.getTotalValue() == null || tx.getTotalValue().compareTo(tax.grossAmount()) != 0) {
           tx.setTotalValue(tax.grossAmount());
           transactionRepository.save(tx);
           detail.setTaxWithheld(tax.totalWithheld());
+          detail.stampWithholding(
+              withholding.condition(),
+              withholding.sourceRate(),
+              withholding.localRate(),
+              withholding.sourcePublicationId(),
+              withholding.localPublicationId());
+          // Ajuste de un pago ya registrado: su uso de la regla ya se contó al devengarlo.
           dividendDetailRepository.save(detail);
           adjusted++;
         }
@@ -103,5 +116,10 @@ public class DividendReconciliationService implements DividendReconciliationUseC
           removed,
           adjusted);
     }
+  }
+
+  /** Fecha de pago del dividendo devengado: el día de su operación (ADR-0047 D6). */
+  private static LocalDate paymentDateOf(Transaction tx) {
+    return tx.getTransactionDate() != null ? tx.getTransactionDate().toLocalDate() : LocalDate.now();
   }
 }
