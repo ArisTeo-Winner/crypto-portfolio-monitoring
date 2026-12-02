@@ -54,6 +54,7 @@ public class TransactionHistoryAdapter
 
   private PortfolioTransactionSnapshot toSnapshot(
       Transaction transaction, Map<UUID, BigDecimal> taxByTransaction) {
+    BigDecimal taxWithheld = taxByTransaction.get(transaction.getTransactionId());
     return new PortfolioTransactionSnapshot(
         transaction.getAssetSymbol(),
         transaction.getAssetType().name(),
@@ -66,10 +67,12 @@ public class TransactionHistoryAdapter
         transaction.getRealizedPnl(),
         transaction.getTransactionDate(),
         transaction.pricingCurrency(),
-        taxByTransaction.get(transaction.getTransactionId()),
+        taxWithheld,
         transaction.getMaturityDate(),
         transaction.getFaceValue(),
         transaction.getCouponRate(),
-        transaction.getMic());
+        transaction.getMic(),
+        // ADR-0045 D2: la regla del costo vive en el ledger; portfolio recibe el resultado.
+        transaction.settledCash(taxWithheld));
   }
 }

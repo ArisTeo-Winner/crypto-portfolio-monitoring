@@ -50,6 +50,24 @@ public class TradingSessionQueryService implements TradingSessionQueryPort {
     return marketOf(market).map(m -> !calendar.isTradingDay(m, date)).orElse(false);
   }
 
+  @Override
+  public Optional<LocalDate> previousSession(String market, LocalDate date) {
+    return marketOf(market)
+        .map(
+            m -> {
+              LocalDate candidate = date.minusDays(1);
+              for (int i = 0; i < MAX_DAYS_BACK && !calendar.isTradingDay(m, candidate); i++) {
+                candidate = candidate.minusDays(1);
+              }
+              return candidate;
+            });
+  }
+
+  @Override
+  public boolean isOpenNow(String market) {
+    return marketOf(market).map(m -> calendar.isOpenNow(m, clock.instant())).orElse(false);
+  }
+
   private LocalDate lastCompleted(Market market, Instant now) {
     MarketStatusSnapshot status = calendar.statusAt(market, now);
     LocalDate today = now.atZone(market.zone()).toLocalDate();

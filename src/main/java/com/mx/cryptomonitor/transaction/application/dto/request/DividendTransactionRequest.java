@@ -27,7 +27,41 @@ public record DividendTransactionRequest(
     BigDecimal amountPerShare,
     // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
     // con "Z" u offset seria un instante y se rechaza.
-    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
+    // ADR-0045 F3: neto recibido del comprobante (despues de retencion), opcional.
+    @Positive BigDecimal settledAmount) {
+
+  /** Compat: sin neto del comprobante. */
+  public DividendTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      String assetType,
+      BigDecimal amount,
+      OffsetDateTime transactionDate,
+      LocalDate exDividendDate,
+      String dividendType,
+      BigDecimal taxWithheld,
+      String broker,
+      String currency,
+      String exchange,
+      BigDecimal amountPerShare,
+      LocalDateTime localExecutionTime) {
+    this(
+        assetSymbol,
+        assetName,
+        assetType,
+        amount,
+        transactionDate,
+        exDividendDate,
+        dividendType,
+        taxWithheld,
+        broker,
+        currency,
+        exchange,
+        amountPerShare,
+        localExecutionTime,
+        null);
+  }
 
   public DividendTransactionRequest(
       String assetSymbol,
@@ -55,6 +89,6 @@ public record DividendTransactionRequest(
         currency,
         exchange,
         amountPerShare,
-        null);
+        (LocalDateTime) null);
   }
 }

@@ -186,6 +186,43 @@ class AssetSearchServiceTest {
   }
 
   @Test
+  void aStockTheIconLeftWithoutListingIsReplacedByTheBmvListingWithItsLogo() {
+    // Respuesta real del 2026-11-25: registrar BIMBOA dejó en el catálogo solo símbolo y logo.
+    AssetCatalogDto bimboa =
+        new AssetCatalogDto("BIMBOA", null, "STOCK", "https://x/bimboa.png", null, null, null);
+    when(redisService.getTopSymbols("catalog:search:stock", 50)).thenReturn(List.of("BIMBOA"));
+    when(redisService.findEntry("BIMBOA")).thenReturn(Optional.of(bimboa));
+    when(listingSearch.search("BIMBOA")).thenReturn(Optional.of(BIMB_LISTINGS));
+
+    AssetSearchResponse result = service.search("BIMBOA", 10);
+
+    assertThat(result.items())
+        .filteredOn(item -> "BIMBOA".equals(item.symbol()))
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.assetId()).isEqualTo("bimboa:xmex");
+              assertThat(item.name()).isEqualTo("Grupo Bimbo S.A.B. de C.V.");
+              assertThat(item.mic()).isEqualTo("XMEX");
+              assertThat(item.currency()).isEqualTo("MXN");
+              assertThat(item.country()).isEqualTo("MX");
+              assertThat(item.logoUrl()).isEqualTo("https://x/bimboa.png");
+            });
+  }
+
+  @Test
+  void aStockWithoutListingStaysWhenTheProviderHasNothingForItsSymbol() {
+    AssetCatalogDto bimboa =
+        new AssetCatalogDto("BIMBOA", null, "STOCK", "https://x/bimboa.png", null, null, null);
+    when(redisService.getTopSymbols("catalog:search:stock", 50)).thenReturn(List.of("BIMBOA"));
+    when(redisService.findEntry("BIMBOA")).thenReturn(Optional.of(bimboa));
+
+    AssetSearchResponse result = service.search("BIMBOA", 10);
+
+    assertThat(result.items()).extracting(AssetOptionResponse::assetId).containsExactly("bimboa");
+  }
+
+  @Test
   void aNasdaqSegmentListingIsKeptAndDeliveredAsNasdaq() {
     // Respuesta real de TwelveData para "MELI": Nasdaq llega como XNGS y la BMV como MELIN.
     when(listingSearch.search("MELI"))

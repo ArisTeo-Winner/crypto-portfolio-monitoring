@@ -64,9 +64,11 @@ public class AssetSearchService implements AssetCatalogQueryPort {
   /**
    * Catálogo local primero; después los listados de todas las bolsas que se pueden cotizar
    * (ADR-0041), así "BIMB" encuentra BIMBOA de la BMV en pesos aunque no esté en el catálogo. Un
-   * listado del catálogo y uno remoto del mismo símbolo y país son el mismo renglón. Un renglón del
-   * catálogo sin bolsa (TLT como bono, BTC) tapa cualquier listado remoto con su símbolo: el
-   * catálogo ya decidió qué es ese símbolo.
+   * listado del catálogo y uno remoto del mismo símbolo y país son el mismo renglón. Un bono o una
+   * cripto del catálogo (TLT como bono, BTC) tapa cualquier listado remoto con su símbolo: el
+   * catálogo ya decidió qué es ese símbolo. Una acción o ETF del catálogo sin bolsa ni moneda (la
+   * fila que deja el ícono on-demand) no decide nada: la reemplazan los listados remotos de su
+   * símbolo, que heredan su logo; sin ellos, el formulario no sabría que BIMBOA cotiza en la BMV.
    */
   public AssetSearchResponse search(String query, Integer limit) {
     String q = normalizeQuery(query);
@@ -80,20 +82,38 @@ public class AssetSearchService implements AssetCatalogQueryPort {
                 .map(this::toResponse)
                 .toList());
     Set<String> seen = new HashSet<>();
-    Set<String> catalogedWithoutCountry = new HashSet<>();
+    Set<String> decidedWithoutCountry = new HashSet<>();
+    Map<String, AssetOptionResponse> withoutListing = new HashMap<>();
     for (AssetOptionResponse option : options) {
       seen.add(listingKey(option));
       if (option.country() == null) {
-        catalogedWithoutCountry.add(option.symbol().toUpperCase(Locale.ROOT));
+        String symbol = option.symbol().toUpperCase(Locale.ROOT);
+        if (isExchangeTraded(option.assetType())) {
+          withoutListing.putIfAbsent(symbol, option);
+        } else {
+          decidedWithoutCountry.add(symbol);
+        }
       }
     }
+    Set<String> replaced = new HashSet<>();
     for (ListingCandidate listing : remoteListings(q)) {
       AssetOptionResponse option = toResponse(listing);
-      if (!catalogedWithoutCountry.contains(option.symbol().toUpperCase(Locale.ROOT))
-          && seen.add(listingKey(option))) {
-        options.add(option);
+      String symbol = option.symbol().toUpperCase(Locale.ROOT);
+      if (decidedWithoutCountry.contains(symbol) || !seen.add(listingKey(option))) {
+        continue;
       }
+      AssetOptionResponse cataloged = withoutListing.get(symbol);
+      if (cataloged != null) {
+        option = withCatalogLogo(option, cataloged.logoUrl());
+        replaced.add(symbol);
+      }
+      options.add(option);
     }
+    options.removeIf(
+        option ->
+            option.country() == null
+                && isExchangeTraded(option.assetType())
+                && replaced.contains(option.symbol().toUpperCase(Locale.ROOT)));
 
     List<AssetOptionResponse> items =
         options.stream()
@@ -291,6 +311,27 @@ public class AssetSearchService implements AssetCatalogQueryPort {
     return STOCK_INSTRUMENTS.contains(type)
         ? Optional.of(AssetType.STOCK.name())
         : Optional.empty();
+  }
+
+  private static boolean isExchangeTraded(String assetType) {
+    return AssetType.STOCK.name().equals(assetType) || AssetType.ETF.name().equals(assetType);
+  }
+
+  private static AssetOptionResponse withCatalogLogo(AssetOptionResponse listing, String logoUrl) {
+    if (listing.logoUrl() != null || logoUrl == null || logoUrl.isBlank()) {
+      return listing;
+    }
+    return new AssetOptionResponse(
+        listing.assetId(),
+        listing.symbol(),
+        listing.name(),
+        listing.assetType(),
+        logoUrl,
+        listing.supportedForTransactions(),
+        listing.exchange(),
+        listing.mic(),
+        listing.country(),
+        listing.currency());
   }
 
   private static String listingKey(AssetOptionResponse option) {

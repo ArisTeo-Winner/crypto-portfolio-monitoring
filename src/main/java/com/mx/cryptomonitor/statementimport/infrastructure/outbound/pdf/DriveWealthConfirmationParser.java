@@ -33,7 +33,7 @@ public class DriveWealthConfirmationParser implements DriveWealthConfirmationPar
       Pattern.compile(
           "^(\\S+)\\s+(.+?)\\s+([A-Z])\\s+(Buy|Sell)\\s+(\\d{1,2}:\\d{2}:\\d{2}\\s*[AP]M)\\s+"
               + "(-?\\d+(?:\\.\\d+)?)\\s+(\\d+(?:\\.\\d+)?)\\s+(\\d{1,2}/\\d{1,2}/\\d{4})\\s+"
-              + "\\d{1,2}/\\d{1,2}/\\d{4}\\s+\\S+\\s*$",
+              + "(\\d{1,2}/\\d{1,2}/\\d{4})\\s+\\S+\\s*$",
           Pattern.MULTILINE);
   // Los montos de venta vienen en formato contable con parentesis, p.ej. "Net Amount ($233.24)";
   // se aceptan los parentesis opcionales y se guarda la magnitud (la direccion la da el tipo).
@@ -78,6 +78,8 @@ public class DriveWealthConfirmationParser implements DriveWealthConfirmationPar
     BigDecimal quantity = parseDecimal(rowMatcher.group(6)).abs();
     BigDecimal price = parseDecimal(rowMatcher.group(7));
     LocalDate tradeDate = LocalDate.parse(rowMatcher.group(8), TRADE_DATE_FORMAT);
+    // ADR-0045 D8: la columna Settle Date del mismo renglón; se lee del documento, no se calcula.
+    LocalDate settleDate = LocalDate.parse(rowMatcher.group(9), TRADE_DATE_FORMAT);
 
     BigDecimal commission = findAmount(fullText, COMMISSION_PATTERN).orElse(BigDecimal.ZERO);
     BigDecimal transactionFee =
@@ -104,7 +106,8 @@ public class DriveWealthConfirmationParser implements DriveWealthConfirmationPar
         commission,
         transactionFee,
         otherFees,
-        netAmount);
+        netAmount,
+        settleDate);
   }
 
   private LocalTime parseExecutionTime(String raw) {

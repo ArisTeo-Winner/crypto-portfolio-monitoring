@@ -15,6 +15,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.mx.cryptomonitor.portfolio.application.port.out.DailyCloseProvider;
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataRateLimitException;
@@ -63,8 +64,15 @@ public class MassiveDailyCloseProvider implements DailyCloseProvider {
         webClient
             .get()
             .uri(
-                "%s/v2/aggs/ticker/%s/range/1/day/%s/%s?adjusted=false&sort=asc&limit=50000&apiKey=%s"
-                    .formatted(baseUrl, symbol.trim().toUpperCase(Locale.ROOT), from, to, apiKey))
+                UriComponentsBuilder.fromUriString(baseUrl)
+                    .path("/v2/aggs/ticker/{ticker}/range/1/day/{from}/{to}")
+                    .queryParam("adjusted", "false")
+                    .queryParam("sort", "asc")
+                    .queryParam("limit", 50000)
+                    .queryParam("apiKey", "{apiKey}")
+                    .encode()
+                    .buildAndExpand(symbol.trim().toUpperCase(Locale.ROOT), from, to, apiKey)
+                    .toUri())
             .retrieve()
             .onStatus(
                 status -> status.value() == 429,

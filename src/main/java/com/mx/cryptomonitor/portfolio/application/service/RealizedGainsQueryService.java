@@ -24,6 +24,9 @@ import lombok.RequiredArgsConstructor;
  * RealizedPnLService}— pero conserva símbolo, moneda y fecha de cada venta para que {@code tax}
  * rute por régimen y agregue por año fiscal. Un engine por activo; el orden es por fecha de
  * operación.
+ *
+ * <p>ADR-0045 D3: compras y ventas entran por su efectivo ({@code settledCash}), así que en FIFO
+ * la comisión de la compra también es parte del costo del lote, como en el estado de IBKR.
  */
 @Service
 @RequiredArgsConstructor
@@ -46,9 +49,9 @@ public class RealizedGainsQueryService implements RealizedGainsQueryPort {
       for (PortfolioTransactionSnapshot tx : ordered) {
         FifoEngine engine = engines.computeIfAbsent(key(tx), ignored -> new FifoEngine());
         if (isBuy(tx)) {
-          engine.buy(tx.quantity(), tx.pricePerUnit());
+          engine.buyWithCost(tx.quantity(), tx.settledCash());
         } else if (isSell(tx)) {
-          gains.add(gain(tx, engine.sell(tx.quantity(), tx.pricePerUnit(), tx.fee())));
+          gains.add(gain(tx, engine.sellWithProceeds(tx.quantity(), tx.settledCash())));
         }
       }
     } else {
@@ -56,9 +59,9 @@ public class RealizedGainsQueryService implements RealizedGainsQueryPort {
       for (PortfolioTransactionSnapshot tx : ordered) {
         AcbEngine engine = engines.computeIfAbsent(key(tx), ignored -> new AcbEngine());
         if (isBuy(tx)) {
-          engine.buy(tx.quantity(), tx.pricePerUnit(), tx.fee());
+          engine.buyWithCost(tx.quantity(), tx.settledCash());
         } else if (isSell(tx)) {
-          gains.add(gain(tx, engine.sell(tx.quantity(), tx.pricePerUnit(), tx.fee())));
+          gains.add(gain(tx, engine.sellWithProceeds(tx.quantity(), tx.settledCash())));
         }
       }
     }

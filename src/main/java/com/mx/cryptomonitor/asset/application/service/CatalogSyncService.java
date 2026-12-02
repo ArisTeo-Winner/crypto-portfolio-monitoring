@@ -372,6 +372,32 @@ public class CatalogSyncService implements AssetCatalogRefreshPort {
     return s == null || s.isBlank();
   }
 
+  private static String trimToNull(String s) {
+    return isBlank(s) ? null : s.trim();
+  }
+
+  /**
+   * Completa una acción o ETF que el ícono on-demand dejó sin bolsa ni moneda. Solo si no tiene
+   * ninguna de las dos: una fila con una sola ya dice su mercado y mezclarla con la de la operación
+   * podría inventar un listado. Un bono o una cripto del catálogo no se toca.
+   */
+  private void fillMissingListing(AssetCatalogEntity entity, String exchange, String currency) {
+    String entityType =
+        entity.getAssetType() == null ? "" : entity.getAssetType().toUpperCase(Locale.ROOT);
+    if ((exchange == null && currency == null)
+        || !("STOCK".equals(entityType) || "ETF".equals(entityType))
+        || !isBlank(entity.getExchange())
+        || !isBlank(entity.getCurrency())) {
+      return;
+    }
+    entity.setExchange(exchange);
+    entity.setCurrency(currency);
+    entity.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+    catalogRepository.save(entity);
+    redisService.saveEntry(toDto(entity));
+    log.info("CatalogSync: listado completado para {} desde la operacion", entity.getSymbol());
+  }
+
   private AssetCatalogDto toDto(AssetCatalogEntity e) {
     return new AssetCatalogDto(
         e.getSymbol(),
@@ -410,8 +436,9 @@ public class CatalogSyncService implements AssetCatalogRefreshPort {
    */
   @Async("assetIconExecutor")
   @Override
-  public void ensureIconCatalogued(String symbol, String assetType) {
-    resolveAndCacheOne(symbol, assetType);
+  public void ensureIconCatalogued(
+      String symbol, String assetType, String exchange, String currency) {
+    resolveAndCacheOne(symbol, assetType, exchange, currency);
   }
 
   @Override
@@ -429,7 +456,7 @@ public class CatalogSyncService implements AssetCatalogRefreshPort {
           if (resolved.containsKey(upper)) {
             return;
           }
-          String url = resolveAndCacheOne(upper, type);
+          String url = resolveAndCacheOne(upper, type, null, null);
           if (url != null && !url.isBlank()) {
             resolved.put(upper, url);
           }
@@ -443,16 +470,28 @@ public class CatalogSyncService implements AssetCatalogRefreshPort {
    * CompaniesLogo) y hace upsert (RESOLVED o NONE). Devuelve la URL del logo o {@code null} si no
    * hay logo posible.
    */
-  private String resolveAndCacheOne(String symbol, String assetType) {
+  private String resolveAndCacheOne(
+      String symbol, String assetType, String operationExchange, String operationCurrency) {
     if (symbol == null || symbol.isBlank() || assetType == null || assetType.isBlank()) {
       return null;
     }
     String upper = symbol.trim().toUpperCase(Locale.ROOT);
     String type = assetType.trim().toUpperCase(Locale.ROOT);
+    // Una compra en el SIC es de un valor extranjero: su bolsa y su moneda no son las del símbolo.
+    boolean recordsListing =
+        ("STOCK".equals(type) || "ETF".equals(type))
+            && !upper.endsWith("*")
+            && !"SIC".equalsIgnoreCase(trimToNull(operationExchange));
+    String listingExchange = recordsListing ? trimToNull(operationExchange) : null;
+    String listingCurrency =
+        recordsListing && trimToNull(operationCurrency) != null
+            ? operationCurrency.trim().toUpperCase(Locale.ROOT)
+            : null;
 
     Optional<AssetCatalogEntity> existing = catalogRepository.findById(upper);
     if (existing.isPresent()) {
       AssetCatalogEntity entity = existing.get();
+      fillMissingListing(entity, listingExchange, listingCurrency);
       if ("NONE".equals(entity.getLogoStatus())) {
         return null; // cache de negativos: no hay logo posible
       }
@@ -487,7 +526,10 @@ public class CatalogSyncService implements AssetCatalogRefreshPort {
             // ADR-0008: sin placeholder de nombre. name=null = "aun no resuelto"; enrichStock lo
             // rellena con el nombre real del proveedor y la reconciliacion diaria completa el
             // resto.
-            .orElseGet(() -> new AssetCatalogDto(upper, null, type, null, null, null, null));
+            .orElseGet(
+                () ->
+                    new AssetCatalogDto(
+                        upper, null, type, null, listingExchange, listingCurrency, null));
 
     IconResolution resolution =
         switch (type) {

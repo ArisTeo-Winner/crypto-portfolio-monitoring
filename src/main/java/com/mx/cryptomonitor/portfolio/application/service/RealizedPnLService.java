@@ -30,12 +30,12 @@ public class RealizedPnLService {
       AcbEngine engine =
           engines.computeIfAbsent(engineKey(transaction), ignored -> new AcbEngine());
       if ("BUY".equalsIgnoreCase(transaction.transactionType())) {
-        engine.buy(transaction.quantity(), transaction.price(), transaction.fee());
+        engine.buyWithCost(transaction.quantity(), transaction.settledCash());
       } else if ("SELL".equalsIgnoreCase(transaction.transactionType())) {
         points.add(
             new RealizedPnLPoint(
                 transaction.time(),
-                engine.sell(transaction.quantity(), transaction.price(), transaction.fee())));
+                engine.sellWithProceeds(transaction.quantity(), transaction.settledCash())));
       }
     }
     return points;
@@ -49,12 +49,12 @@ public class RealizedPnLService {
       FifoEngine engine =
           engines.computeIfAbsent(engineKey(transaction), ignored -> new FifoEngine());
       if ("BUY".equalsIgnoreCase(transaction.transactionType())) {
-        engine.buy(transaction.quantity(), transaction.price());
+        engine.buyWithCost(transaction.quantity(), transaction.settledCash());
       } else if ("SELL".equalsIgnoreCase(transaction.transactionType())) {
         points.add(
             new RealizedPnLPoint(
                 transaction.time(),
-                engine.sell(transaction.quantity(), transaction.price(), transaction.fee())));
+                engine.sellWithProceeds(transaction.quantity(), transaction.settledCash())));
       }
     }
     return points;
@@ -82,7 +82,8 @@ public class RealizedPnLService {
         snapshot.quantity(),
         snapshot.pricePerUnit(),
         snapshot.totalValue(),
-        snapshot.fee());
+        snapshot.fee(),
+        snapshot.settledCash());
   }
 
   private List<PortfolioAccountingTransaction> ordered(

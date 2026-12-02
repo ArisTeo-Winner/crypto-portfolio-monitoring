@@ -1,10 +1,12 @@
 package com.mx.cryptomonitor.transaction.domain.model;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -99,6 +101,23 @@ public class Transaction {
   @Column(name = "review_status", length = 20)
   @Enumerated(EnumType.STRING)
   private ReviewStatus reviewStatus;
+
+  // ADR-0045 D1: lo que dice el comprobante. settledAmount, si existe, ES el costo o lo recibido.
+  @Column(name = "settled_amount", precision = 19, scale = 4)
+  private BigDecimal settledAmount;
+
+  @Column(name = "reported_gross_amount", precision = 19, scale = 4)
+  private BigDecimal reportedGrossAmount;
+
+  @Column(name = "settlement_adjustment", precision = 19, scale = 4)
+  private BigDecimal settlementAdjustment;
+
+  @Column(name = "settled_amount_source", length = 20)
+  @Enumerated(EnumType.STRING)
+  private SettledAmountSource settledAmountSource;
+
+  @Column(name = "settlement_date")
+  private LocalDate settlementDate;
 
   @Builder.Default
   @Column(name = "import_source", length = 20, nullable = false)
@@ -196,4 +215,133 @@ public class Transaction {
     this.otherFees = null;
     this.reviewStatus = null;
   }
+
+  /**
+   * El efectivo de la operación, la única regla del costo (ADR-0045 D2): lo que salió en una compra
+   * y lo que entró en una venta, rescate o dividendo. Con neto del comprobante es ese neto; sin él,
+   * el camino de siempre ({@code total_value ± fee}). Nunca null; una transferencia no mueve
+   * efectivo y da cero.
+   *
+   * <p>Un dividendo derivado no descuenta la retención, que vive en {@code DividendDetail}: para eso
+   * está {@link #settledCash(BigDecimal)}.
+   */
+  public BigDecimal settledCash() {
+    return settledCash(null);
+  }
+
+  /**
+   * @param dividendTaxWithheld retención del dividendo ({@code DividendDetail.taxWithheld}); solo
+   *     se usa en un DIVIDEND sin neto del comprobante
+   */
+  public BigDecimal settledCash(BigDecimal dividendTaxWithheld) {
+    String type = transactionType == null ? "" : transactionType.trim().toUpperCase(Locale.ROOT);
+    if (!CASH_TYPES.contains(type)) {
+      return BigDecimal.ZERO;
+    }
+    if (settledAmount != null) {
+      return settledAmount;
+    }
+    BigDecimal total = totalValue != null ? totalValue : BigDecimal.ZERO;
+    if (total.signum() <= 0 && ("BUY".equals(type) || "SELL".equals(type))) {
+      // Registros viejos sin total_value: el bruto es cantidad × precio, como antes de ADR-0045.
+      total = orZero(quantity).multiply(orZero(pricePerUnit));
+    }
+    BigDecimal charges = fee != null ? fee : BigDecimal.ZERO;
+    return switch (type) {
+      case "BUY" -> total.add(charges);
+      case "DIVIDEND" ->
+          total
+              .subtract(charges)
+              .subtract(dividendTaxWithheld != null ? dividendTaxWithheld : BigDecimal.ZERO);
+      default -> total.subtract(charges);
+    };
+  }
+
+  /**
+   * Guarda el neto del comprobante (ADR-0045 D1, D4). En una compra o venta la comisión pasa a ser
+   * {@code |neto − bruto|} para que {@code bruto ± fee} dé el neto exacto, y lo que el desglose no
+   * explique queda en {@code settlementAdjustment}. Los montos se guardan en valor absoluto: el
+   * sentido lo da el tipo de operación.
+   *
+   * <p>El bruto es, en este orden:
+   *
+   * <ol>
+   *   <li>el que reporta el comprobante;
+   *   <li>{@code total_value}, si ya está en centavos exactos (BMV: precio a centavos × títulos
+   *       enteros): ese es el bruto del broker, y una comisión distinta va al ajuste;
+   *   <li>con fracciones de centavo (títulos fraccionarios), el que se deduce del neto y el desglose:
+   *       {@code neto − cargos} en una compra, {@code neto + cargos} en una venta. Es lo que el broker
+   *       redondeó: WETO 377.13248 × 0.11 = 41.4845728, comprobante 41.48 + 0.10 = 41.58.
+   * </ol>
+   *
+   * @param reportedGross bruto o principal del comprobante; null si no lo trae
+   * @param date fecha de liquidación; null si el comprobante no la trae
+   */
+  public void applySettlement(
+      BigDecimal settled, BigDecimal reportedGross, SettledAmountSource source, LocalDate date) {
+    if (settled == null || source == null) {
+      return;
+    }
+    this.settledAmount = settled.abs().setScale(SETTLED_SCALE, RoundingMode.HALF_UP);
+    this.reportedGrossAmount =
+        reportedGross != null
+            ? reportedGross.abs().setScale(SETTLED_SCALE, RoundingMode.HALF_UP)
+            : null;
+    this.settledAmountSource = source;
+    if (date != null) {
+      this.settlementDate = date;
+    }
+    this.settlementAdjustment = null;
+    String type = transactionType == null ? "" : transactionType.trim().toUpperCase(Locale.ROOT);
+    if (!"BUY".equals(type) && !"SELL".equals(type)) {
+      return;
+    }
+    boolean hasBreakdown = brokerCommission != null || brokerIva != null || otherFees != null;
+    BigDecimal explained =
+        orZero(brokerCommission).add(orZero(brokerIva)).add(orZero(otherFees));
+    BigDecimal computedGross = totalValue != null ? totalValue : BigDecimal.ZERO;
+    if (reportedGrossAmount == null && hasBreakdown && !inExactCents(computedGross)) {
+      BigDecimal deduced =
+          "BUY".equals(type) ? settledAmount.subtract(explained) : settledAmount.add(explained);
+      if (deduced.signum() > 0) {
+        this.reportedGrossAmount = deduced.setScale(SETTLED_SCALE, RoundingMode.HALF_UP);
+      }
+    }
+    BigDecimal gross = reportedGrossAmount != null ? reportedGrossAmount : computedGross;
+    this.fee = settledAmount.subtract(gross).abs();
+    if (!hasBreakdown) {
+      return;
+    }
+    BigDecimal residual = fee.subtract(explained);
+    this.settlementAdjustment =
+        residual.signum() == 0 ? null : residual.setScale(SETTLED_SCALE, RoundingMode.HALF_UP);
+  }
+
+  /**
+   * Quita el neto del comprobante: la operación vuelve al camino derivado (ADR-0045 D6). La fecha de
+   * liquidación se va con él, porque describía ese comprobante.
+   */
+  public void clearSettlement() {
+    this.settledAmount = null;
+    this.reportedGrossAmount = null;
+    this.settlementAdjustment = null;
+    this.settledAmountSource = null;
+    this.settlementDate = null;
+  }
+
+  public boolean hasSettledAmount() {
+    return settledAmount != null;
+  }
+
+  private static BigDecimal orZero(BigDecimal value) {
+    return value != null ? value : BigDecimal.ZERO;
+  }
+
+  private static boolean inExactCents(BigDecimal amount) {
+    return amount.stripTrailingZeros().scale() <= 2;
+  }
+
+  private static final int SETTLED_SCALE = 4;
+  private static final java.util.Set<String> CASH_TYPES =
+      java.util.Set.of("BUY", "SELL", "REDEEM", "DIVIDEND");
 }

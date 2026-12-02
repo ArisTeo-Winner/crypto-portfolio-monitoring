@@ -36,11 +36,11 @@ public class TransactionRealizedPnlService {
           statesByAsset.computeIfAbsent(
               transaction.getAssetSymbol().toUpperCase(), ignored -> new CostBasisState());
 
+      // ADR-0045 D2: costo y lo recibido son el efectivo de la operación (neto del comprobante si
+      // lo hay), con la misma regla que usa portfolio.
       if ("BUY".equals(transactionType)) {
-        BigDecimal grossAmount = grossAmount(transaction);
         state.quantity = state.quantity.add(amount(transaction.getQuantity()));
-        state.openCostBasis =
-            state.openCostBasis.add(grossAmount).add(amount(transaction.getFee()));
+        state.openCostBasis = state.openCostBasis.add(transaction.settledCash());
         transaction.setRealizedPnl(BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP));
         continue;
       }
@@ -48,10 +48,7 @@ public class TransactionRealizedPnlService {
       if ("SELL".equals(transactionType)) {
         BigDecimal soldQuantity = min(amount(transaction.getQuantity()), state.quantity);
         BigDecimal averageCost = averageCost(state);
-        BigDecimal realized =
-            grossAmount(transaction)
-                .subtract(averageCost.multiply(soldQuantity))
-                .subtract(amount(transaction.getFee()));
+        BigDecimal realized = transaction.settledCash().subtract(averageCost.multiply(soldQuantity));
         transaction.setRealizedPnl(scaleMoney(realized));
         state.quantity = state.quantity.subtract(soldQuantity);
         state.openCostBasis =
@@ -70,14 +67,6 @@ public class TransactionRealizedPnlService {
 
   private String normalize(String value) {
     return value == null ? "" : value.trim().toUpperCase();
-  }
-
-  private BigDecimal grossAmount(Transaction transaction) {
-    BigDecimal totalValue = amount(transaction.getTotalValue());
-    if (totalValue.compareTo(BigDecimal.ZERO) > 0) {
-      return totalValue;
-    }
-    return amount(transaction.getQuantity()).multiply(amount(transaction.getPricePerUnit()));
   }
 
   private BigDecimal averageCost(CostBasisState state) {

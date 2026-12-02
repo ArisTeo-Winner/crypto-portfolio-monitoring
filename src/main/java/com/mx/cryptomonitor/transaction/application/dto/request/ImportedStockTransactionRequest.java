@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 
@@ -28,4 +29,49 @@ public record ImportedStockTransactionRequest(
     BigDecimal transactionFee,
     BigDecimal otherFees,
     BigDecimal netAmount,
-    ImportedBrokerKind brokerKind) {}
+    ImportedBrokerKind brokerKind,
+    // ADR-0045 D8: fecha de liquidación del comprobante; null si no la trae (GBM).
+    LocalDate settlementDate) {
+
+  /** Compat: sin fecha de liquidación. */
+  public ImportedStockTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      boolean buy,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      OffsetDateTime transactionDate,
+      LocalDateTime localExecutionTime,
+      String executionZoneId,
+      String notes,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal principalAmount,
+      BigDecimal commission,
+      BigDecimal transactionFee,
+      BigDecimal otherFees,
+      BigDecimal netAmount,
+      ImportedBrokerKind brokerKind) {
+    this(
+        assetSymbol,
+        assetName,
+        buy,
+        quantity,
+        pricePerUnit,
+        transactionDate,
+        localExecutionTime,
+        executionZoneId,
+        notes,
+        exchange,
+        broker,
+        currency,
+        principalAmount,
+        commission,
+        transactionFee,
+        otherFees,
+        netAmount,
+        brokerKind,
+        null);
+  }
+}

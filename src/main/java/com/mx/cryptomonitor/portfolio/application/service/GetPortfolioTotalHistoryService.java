@@ -70,6 +70,9 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   private final FixedIncomeSeriesBuilder fixedIncomeSeriesBuilder;
   // ADR-0034 F2: null mientras el almacén esté apagado; el total sigue con la cadena de siempre.
   private final DailyPriceHistoryStore dailyPriceStore;
+  // ADR-0044: tipo de cambio de hoy para el punto de hoy en base MXN, el mismo de la tarjeta de
+  // balance. null = el FIX más reciente.
+  private final CurrencyConverter currencyConverter;
 
   @org.springframework.beans.factory.annotation.Autowired
   public GetPortfolioTotalHistoryService(
@@ -78,14 +81,16 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       PortfolioAssetUniversePort portfolioAssetUniversePort,
       FxRateHistoryPort fxRateHistoryPort,
       StockSplitPort stockSplitPort,
-      org.springframework.beans.factory.ObjectProvider<DailyPriceHistoryStore> dailyPriceStore) {
+      org.springframework.beans.factory.ObjectProvider<DailyPriceHistoryStore> dailyPriceStore,
+      CurrencyConverter currencyConverter) {
     this(
         transactionHistoryPort,
         marketPriceHistoryPort,
         portfolioAssetUniversePort,
         fxRateHistoryPort,
         stockSplitPort,
-        dailyPriceStore.getIfAvailable());
+        dailyPriceStore.getIfAvailable(),
+        currencyConverter);
   }
 
   public GetPortfolioTotalHistoryService(
@@ -110,7 +115,26 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       FxRateHistoryPort fxRateHistoryPort,
       StockSplitPort stockSplitPort,
       DailyPriceHistoryStore dailyPriceStore) {
+    this(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        stockSplitPort,
+        dailyPriceStore,
+        null);
+  }
+
+  public GetPortfolioTotalHistoryService(
+      TransactionHistoryPort transactionHistoryPort,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      PortfolioAssetUniversePort portfolioAssetUniversePort,
+      FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort,
+      DailyPriceHistoryStore dailyPriceStore,
+      CurrencyConverter currencyConverter) {
     this.dailyPriceStore = dailyPriceStore;
+    this.currencyConverter = currencyConverter;
     this.transactionHistoryPort = transactionHistoryPort;
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.portfolioAssetUniversePort = portfolioAssetUniversePort;
@@ -137,8 +161,10 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   }
 
   @Override
-  public PortfolioHistoryResult getTotalHistory(UUID userId, String range, String assetTypes) {
+  public PortfolioHistoryResult getTotalHistory(
+      UUID userId, String range, String assetTypes, String baseCurrency) {
     long started = System.nanoTime();
+    String base = CurrencyConverter.normalize(baseCurrency);
     HoldingsHistoryRange parsedRange = HoldingsHistoryRange.parse(range);
     EnumSet<AssetType> requestedTypes = parseAssetTypes(assetTypes);
 
@@ -178,6 +204,7 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     // Memo por request: splitsFor(symbol) se resuelve una sola vez por simbolo (evita O(N)
     // lecturas a la DB con un heavy user). Local => thread-safe en este @Service singleton.
     Map<String, List<StockSplitData>> splitsBySymbol = new java.util.HashMap<>();
+    FxToBase fx = new FxToBase(base, chartResolution.start());
 
     List<String> unavailableSymbols = new ArrayList<>();
     List<PortfolioAssetHistoryInput> assets =
@@ -189,7 +216,8 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
                         entry.getValue(),
                         chartResolution,
                         unavailableSymbols,
-                        splitsBySymbol))
+                        splitsBySymbol,
+                        fx))
             .filter(input -> !input.priceSeries().points().isEmpty())
             .sorted(Comparator.comparing(PortfolioAssetHistoryInput::symbol))
             .toList();
@@ -208,7 +236,7 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
 
     List<PortfolioAccountingTransaction> allTransactions =
         snapshots.stream()
-            .map(snapshot -> toAccountingTransaction(snapshot, splitsBySymbol))
+            .map(snapshot -> toAccountingTransaction(snapshot, splitsBySymbol, base))
             .toList();
     ReturnMetrics returnMetrics = computeReturnMetrics(series, allTransactions, end);
 
@@ -242,23 +270,13 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     BigDecimal totalInvested =
         transactions.stream()
             .filter(tx -> "BUY".equalsIgnoreCase(tx.transactionType()))
-            .map(
-                tx -> {
-                  BigDecimal gross = tx.grossValue() != null ? tx.grossValue() : BigDecimal.ZERO;
-                  BigDecimal fee = tx.fee() != null ? tx.fee() : BigDecimal.ZERO;
-                  return gross.add(fee);
-                })
+            .map(PortfolioAccountingTransaction::settledCash)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
 
     BigDecimal sellProceeds =
         transactions.stream()
             .filter(tx -> "SELL".equalsIgnoreCase(tx.transactionType()))
-            .map(
-                tx -> {
-                  BigDecimal gross = tx.grossValue() != null ? tx.grossValue() : BigDecimal.ZERO;
-                  BigDecimal fee = tx.fee() != null ? tx.fee() : BigDecimal.ZERO;
-                  return gross.subtract(fee);
-                })
+            .map(PortfolioAccountingTransaction::settledCash)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
 
     // absoluteGain = current market value + realized proceeds − total cash deployed
@@ -312,26 +330,39 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       List<PortfolioTransactionSnapshot> snapshots,
       ChartResolution chartResolution,
       List<String> unavailableSymbols,
-      Map<String, List<StockSplitData>> splitsBySymbol) {
+      Map<String, List<StockSplitData>> splitsBySymbol,
+      FxToBase fx) {
     List<PricePoint> prices;
+    boolean usdBase = CurrencyConverter.USD.equals(fx.base());
     Optional<List<PricePoint>> stored =
         FixedIncomeSeriesBuilder.isAccrualValued(identity.assetType())
             ? Optional.empty()
-            : storedInUsd(identity, snapshots, chartResolution);
+            : stored(
+                identity,
+                snapshots,
+                chartResolution,
+                (listing, from) ->
+                    usdBase
+                        ? dailyPriceStore.seriesInUsd(listing, from)
+                        : fx.convert(dailyPriceStore.series(listing, from), listing.currency()));
     if (FixedIncomeSeriesBuilder.isAccrualValued(identity.assetType())) {
       // Renta fija a descuento: valuación por devengo determinista, sin proveedor de mercado.
+      List<PricePoint> accrued =
+          fixedIncomeSeriesBuilder.build(snapshots, chartResolution.start(), chartResolution.end());
       prices =
-          accruedSeriesInUsd(
-              fixedIncomeSeriesBuilder.build(
-                  snapshots, chartResolution.start(), chartResolution.end()),
-              snapshots);
+          usdBase
+              ? accruedSeriesInUsd(accrued, snapshots)
+              : fx.convert(accrued, mxnOrUsd(snapshots));
     } else if (stored.isPresent()) {
       prices = stored.get();
     } else {
       try {
+        // La cadena de proveedores cotiza en dólares (ADR-0044 D2).
         prices =
-            marketPriceHistoryPort.getPriceHistory(
-                identity.assetType(), identity.symbol(), chartResolution);
+            fx.convert(
+                marketPriceHistoryPort.getPriceHistory(
+                    identity.assetType(), identity.symbol(), chartResolution),
+                CurrencyConverter.USD);
       } catch (UnknownAssetSymbolException
           | MarketDataRateLimitException
           | MarketDataServerException e) {
@@ -350,20 +381,21 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
         identity.assetType(),
         identity.symbol(),
         snapshots.stream()
-            .map(snapshot -> toAccountingTransaction(snapshot, splitsBySymbol))
+            .map(snapshot -> toAccountingTransaction(snapshot, splitsBySymbol, fx.base()))
             .toList(),
         new HistoricalPriceSeries(identity.assetType(), identity.symbol(), prices));
   }
 
   /**
-   * ADR-0034 F2: acciones y ETF de un solo mercado salen del almacén de cierres, ya en dólares (las
-   * de la BMV con el FIX de cada día). El intradía de EUA y lo demás sigue con la cadena; en la BMV
-   * no hay intradía, así que 1D usa los últimos cierres. Vacío = usar la cadena.
+   * ADR-0034 F2: acciones y ETF de un solo mercado salen del almacén de cierres, en la moneda base
+   * (ADR-0044). El intradía de EUA y lo demás sigue con la cadena; en la BMV no hay intradía, así
+   * que 1D usa los últimos cierres. Vacío = usar la cadena.
    */
-  private Optional<List<PricePoint>> storedInUsd(
+  private Optional<List<PricePoint>> stored(
       AssetIdentity identity,
       List<PortfolioTransactionSnapshot> snapshots,
-      ChartResolution chartResolution) {
+      ChartResolution chartResolution,
+      java.util.function.BiFunction<PriceListing, LocalDate, List<PricePoint>> reader) {
     if (dailyPriceStore == null) {
       return Optional.empty();
     }
@@ -376,7 +408,7 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     }
     try {
       return Optional.of(
-          dailyPriceStore.seriesInUsd(
+          reader.apply(
               listing.get(), chartResolution.start().atZone(ZoneOffset.UTC).toLocalDate()));
     } catch (RuntimeException ex) {
       log.warn(
@@ -429,10 +461,21 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     return instant.atZone(ZoneOffset.UTC).toLocalDate();
   }
 
+  /** Moneda de un bono: pesos si alguna de sus operaciones fue en pesos. */
+  private static String mxnOrUsd(List<PortfolioTransactionSnapshot> snapshots) {
+    return snapshots.stream()
+            .map(PortfolioTransactionSnapshot::currency)
+            .anyMatch(CurrencyConverter.MXN::equalsIgnoreCase)
+        ? CurrencyConverter.MXN
+        : CurrencyConverter.USD;
+  }
+
   private PortfolioAccountingTransaction toAccountingTransaction(
-      PortfolioTransactionSnapshot snapshot, Map<String, List<StockSplitData>> splitsBySymbol) {
+      PortfolioTransactionSnapshot snapshot,
+      Map<String, List<StockSplitData>> splitsBySymbol,
+      String base) {
     String currency = snapshot.currency();
-    BigDecimal usdMxnRate = resolveRateFor(snapshot);
+    BigDecimal usdMxnRate = resolveRateFor(snapshot, base);
     // ADR-0011 Fase 1b: la cantidad va en terminos post-split (el feed historico ya es
     // adjusted=true); el precio unitario se divide por el factor para dejar el costo invariante.
     List<StockSplitData> splits =
@@ -446,30 +489,117 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
         snapshot.transactionType(),
         SplitFactors.adjustQuantity(snapshot.quantity(), factor),
         SplitFactors.adjustPrice(
-            toBaseCurrency(snapshot.pricePerUnit(), currency, usdMxnRate), factor, COST_SCALE),
-        toBaseCurrency(snapshot.totalValue(), currency, usdMxnRate),
-        toBaseCurrency(snapshot.fee(), currency, usdMxnRate));
+            toBaseCurrency(snapshot.pricePerUnit(), currency, base, usdMxnRate),
+            factor,
+            COST_SCALE),
+        toBaseCurrency(snapshot.totalValue(), currency, base, usdMxnRate),
+        toBaseCurrency(snapshot.fee(), currency, base, usdMxnRate),
+        // ADR-0045 D2: el efectivo del comprobante, al tipo de cambio de su día como lo demás.
+        toBaseCurrency(snapshot.settledCash(), currency, base, usdMxnRate));
   }
 
-  // Tasa USD/MXN del dia de la operacion (trade-date, ADR-0009); null para no-MXN o sin dato.
-  private BigDecimal resolveRateFor(PortfolioTransactionSnapshot snapshot) {
-    if (!"MXN".equalsIgnoreCase(snapshot.currency()) || snapshot.transactionDate() == null) {
+  // Tasa USD/MXN del día de la operación (ADR-0009); null si ya está en la base, si no es el par
+  // USD/MXN o si no hay dato.
+  private BigDecimal resolveRateFor(PortfolioTransactionSnapshot snapshot, String base) {
+    if (!isUsdMxnPair(CurrencyConverter.normalize(snapshot.currency()), base)
+        || snapshot.transactionDate() == null) {
       return null;
     }
     return fxRateHistoryPort.usdMxnRateOn(snapshot.transactionDate().toLocalDate()).orElse(null);
   }
 
-  // Normaliza a la moneda base (USD): convierte MXN->USD con la tasa del dia de la operacion
-  // (ADR-0009); USD/null quedan igual. Sin tasa => no convierte (sin regresion).
+  // Lleva un importe de la operación a la base con el tipo de cambio de su día (ADR-0044 D3). Una
+  // operación en la base no se toca; sin tasa no se convierte.
   private static BigDecimal toBaseCurrency(
-      BigDecimal amount, String currency, BigDecimal usdMxnRate) {
-    if (amount == null
-        || usdMxnRate == null
-        || usdMxnRate.signum() <= 0
-        || !"MXN".equalsIgnoreCase(currency)) {
+      BigDecimal amount, String currency, String base, BigDecimal usdMxnRate) {
+    if (amount == null || usdMxnRate == null || usdMxnRate.signum() <= 0) {
       return amount;
     }
-    return amount.divide(usdMxnRate, COST_SCALE, RoundingMode.HALF_UP);
+    return convertUsdMxn(amount, CurrencyConverter.normalize(currency), base, usdMxnRate);
+  }
+
+  private static boolean isUsdMxnPair(String from, String to) {
+    return (CurrencyConverter.USD.equals(from) && CurrencyConverter.MXN.equals(to))
+        || (CurrencyConverter.MXN.equals(from) && CurrencyConverter.USD.equals(to));
+  }
+
+  private static BigDecimal convertUsdMxn(
+      BigDecimal amount, String from, String to, BigDecimal usdMxnRate) {
+    if (CurrencyConverter.USD.equals(from) && CurrencyConverter.MXN.equals(to)) {
+      return amount.multiply(usdMxnRate).setScale(COST_SCALE, RoundingMode.HALF_UP);
+    }
+    if (CurrencyConverter.MXN.equals(from) && CurrencyConverter.USD.equals(to)) {
+      return amount.divide(usdMxnRate, COST_SCALE, RoundingMode.HALF_UP);
+    }
+    return amount;
+  }
+
+  /**
+   * Tipos de cambio de una petición para llevar series de precios a la base (ADR-0044 D2): una
+   * sola lectura del rango, compartida por todos los activos. Los días anteriores a hoy usan su
+   * FIX (en fin de semana o festivo, el anterior); hoy usa el tipo de cambio de hoy, el mismo de
+   * la tarjeta de balance, para que el último punto cuadre con ella. Una serie que ya está en la
+   * base no se toca.
+   */
+  private final class FxToBase {
+
+    private final String base;
+    private final LocalDate from;
+    private NavigableMap<LocalDate, BigDecimal> fix;
+    private BigDecimal today;
+
+    private FxToBase(String base, Instant from) {
+      this.base = base;
+      this.from = from.atZone(ZoneOffset.UTC).toLocalDate();
+    }
+
+    String base() {
+      return base;
+    }
+
+    List<PricePoint> convert(List<PricePoint> series, String sourceCurrency) {
+      String source = CurrencyConverter.normalize(sourceCurrency);
+      if (series.isEmpty() || !isUsdMxnPair(source, base)) {
+        return series;
+      }
+      load();
+      LocalDate todayDate = LocalDate.now(ZoneOffset.UTC);
+      List<PricePoint> converted = new ArrayList<>(series.size());
+      for (PricePoint point : series) {
+        BigDecimal rate = rateFor(point.time().atZone(ZoneOffset.UTC).toLocalDate(), todayDate);
+        // Sin tipo de cambio el punto se omite: no se suma en otra moneda.
+        if (rate != null && rate.signum() > 0) {
+          converted.add(
+              new PricePoint(point.time(), convertUsdMxn(point.price(), source, base, rate)));
+        }
+      }
+      return converted;
+    }
+
+    private BigDecimal rateFor(LocalDate day, LocalDate todayDate) {
+      if (!day.isBefore(todayDate) && today != null) {
+        return today;
+      }
+      Map.Entry<LocalDate, BigDecimal> entry = fix.floorEntry(day);
+      if (entry == null) {
+        entry = fix.firstEntry();
+      }
+      return entry != null ? entry.getValue() : today;
+    }
+
+    private void load() {
+      if (fix != null) {
+        return;
+      }
+      LocalDate todayDate = LocalDate.now(ZoneOffset.UTC);
+      fix =
+          fxRateHistoryPort.usdMxnRatesBetween(
+              from.isAfter(todayDate) ? todayDate : from, todayDate);
+      today =
+          currencyConverter != null
+              ? currencyConverter.todayUsdMxnRate().orElse(null)
+              : Optional.ofNullable(fix.lastEntry()).map(Map.Entry::getValue).orElse(null);
+    }
   }
 
   private AssetIdentity toAssetIdentity(PortfolioAssetReference asset) {

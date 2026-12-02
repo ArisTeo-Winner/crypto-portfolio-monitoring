@@ -92,7 +92,8 @@ public class DriveWealthImportService implements ImportDriveWealthConfirmationsU
               row.transactionFee(),
               row.otherFees(),
               row.netAmount(),
-              ImportedBrokerKind.DRIVEWEALTH);
+              ImportedBrokerKind.DRIVEWEALTH,
+              row.settleDate());
       TransactionResponse response =
           transactionCommandUseCase.registerImportedStockTransaction(
               userId, request, idempotencyKey);

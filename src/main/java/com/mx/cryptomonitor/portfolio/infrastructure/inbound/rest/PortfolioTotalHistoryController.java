@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.GetPortfolioTotalHistoryUseCase;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioPerformancePresentationService;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioHistoryResult;
@@ -72,28 +71,39 @@ public class PortfolioTotalHistoryController {
     // Accept both ?assetType=CRYPTO (singular, used by frontend) and ?assetTypes=CRYPTO,STOCK
     String resolvedAssetTypes = assetTypes != null ? assetTypes : assetType;
 
+    String acceptHeader = request.getHeader("Accept");
+    if (LEGACY_MEDIA_TYPE.equals(acceptHeader)) {
+      // El formato legado sigue en dólares (ADR-0044 D7).
+      return ResponseEntity.ok(
+          PortfolioResponseMapper.toLegacySeries(
+              compute(userId, range, resolvedAssetTypes, "USD")));
+    }
+    // ADR-0044: la serie y sus métricas se calculan en la moneda base del usuario.
+    PresentationCurrency displayCurrency =
+        PresentationCurrency.fromCodeOrDefault(
+            currentUserPort.resolvePreferredCurrency(authentication));
+    return ResponseEntity.ok(
+        portfolioPerformancePresentationService.presentHistoryComputedIn(
+            base ->
+                PortfolioResponseMapper.toEnrichedResponse(
+                    compute(userId, range, resolvedAssetTypes, base)),
+            displayCurrency));
+  }
+
+  private PortfolioHistoryResult compute(
+      UUID userId, String range, String assetTypes, String baseCurrency) {
     long started = System.currentTimeMillis();
     PortfolioHistoryResult result =
-        getPortfolioTotalHistoryUseCase.getTotalHistory(userId, range, resolvedAssetTypes);
-    long durationMs = System.currentTimeMillis() - started;
-
+        getPortfolioTotalHistoryUseCase.getTotalHistory(userId, range, assetTypes, baseCurrency);
     log.info(
-        "portfolio.history.generated userId={} range={} resolution={} points={} durationMs={}",
+        "portfolio.history.generated userId={} range={} resolution={} points={} currency={}"
+            + " durationMs={}",
         userId,
         result.rangeLabel(),
         result.resolution(),
         result.series().size(),
-        durationMs);
-
-    String acceptHeader = request.getHeader("Accept");
-    if (LEGACY_MEDIA_TYPE.equals(acceptHeader)) {
-      return ResponseEntity.ok(PortfolioResponseMapper.toLegacySeries(result));
-    }
-    PresentationCurrency displayCurrency =
-        PresentationCurrency.fromCodeOrDefault(
-            currentUserPort.resolvePreferredCurrency(authentication));
-    PortfolioHistoryResponse enriched = PortfolioResponseMapper.toEnrichedResponse(result);
-    return ResponseEntity.ok(
-        portfolioPerformancePresentationService.present(enriched, displayCurrency));
+        baseCurrency,
+        System.currentTimeMillis() - started);
+    return result;
   }
 }

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryPointResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioChartPort;
+import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.mapper.PortfolioResponseMapper;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.security.PortfolioHistoryRateLimiter;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
@@ -61,11 +62,12 @@ public class PortfolioChartController {
   @PreAuthorize("hasRole('USER')")
   public List<PortfolioHistoryPointResponse> getRealizedPnl(
       @RequestParam(defaultValue = "180") String range,
+      @RequestParam(defaultValue = "AVERAGE_COST") RealizedGainsQueryPort.CostingMethod method,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
-    return portfolioChartPort.getRealizedPnl(userId, range).stream()
+    return portfolioChartPort.getRealizedPnl(userId, range, method).stream()
         .map(PortfolioResponseMapper::toHistoryPoint)
         .toList();
   }

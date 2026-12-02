@@ -49,8 +49,7 @@ class EodhdDailyCloseProviderTest {
         """);
 
     List<DailyClose> closes =
-        provider.fetchDailyCloses(
-            "US", "MCD", LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 5));
+        provider.fetchDailyCloses("US", "MCD", LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 5));
 
     assertThat(closes)
         .containsExactly(new DailyClose(LocalDate.of(2024, 1, 2), new BigDecimal("297.04")));

@@ -37,6 +37,46 @@ public class AcbEngine {
     return realized.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
   }
 
+  /** Compra por el efectivo que salió, comisiones incluidas (ADR-0045 D3). */
+  public void buyWithCost(BigDecimal buyQuantity, BigDecimal totalCost) {
+    BigDecimal normalizedQuantity = amount(buyQuantity);
+    if (normalizedQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+      return;
+    }
+    quantity = quantity.add(normalizedQuantity);
+    openCostBasis = openCostBasis.add(amount(totalCost));
+  }
+
+  /**
+   * Venta por el efectivo que entró, ya neto de comisiones (ADR-0045 D3). Si se vende más de lo que
+   * hay, solo la parte que existía genera ganancia, con su proporción de lo recibido.
+   *
+   * @return ganancia realizada, a centavos
+   */
+  public BigDecimal sellWithProceeds(BigDecimal sellQuantity, BigDecimal netProceeds) {
+    BigDecimal requested = amount(sellQuantity);
+    BigDecimal consumed = min(requested, quantity);
+    if (consumed.compareTo(BigDecimal.ZERO) <= 0) {
+      return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+    BigDecimal proceeds = amount(netProceeds);
+    if (consumed.compareTo(requested) < 0) {
+      proceeds = proceeds.multiply(consumed).divide(requested, COST_SCALE, RoundingMode.HALF_UP);
+    }
+    // Costo de lo vendido en proporción exacta del acumulado: vender todo descuenta todo lo pagado.
+    BigDecimal consumedCost =
+        consumed.compareTo(quantity) == 0
+            ? openCostBasis
+            : openCostBasis.multiply(consumed).divide(quantity, 16, RoundingMode.HALF_UP);
+    BigDecimal realized = proceeds.subtract(consumedCost);
+    quantity = quantity.subtract(consumed);
+    openCostBasis = clampToZero(openCostBasis.subtract(consumedCost));
+    if (quantity.compareTo(BigDecimal.ZERO) == 0) {
+      openCostBasis = BigDecimal.ZERO;
+    }
+    return realized.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+  }
+
   public BigDecimal averageCost() {
     if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
       return BigDecimal.ZERO;

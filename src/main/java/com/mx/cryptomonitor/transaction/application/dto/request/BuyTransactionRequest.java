@@ -39,7 +39,54 @@ public record BuyTransactionRequest(
     @PositiveOrZero(message = "Otros cargos no pueden ser negativos") BigDecimal otherFees,
     // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
     // con "Z" u offset seria un instante y se rechaza.
-    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
+    // ADR-0045 D1: total liquidado del comprobante, opcional. Si viene, es el costo (compra) o lo
+    // recibido (venta) y la comision mostrada se ajusta para cuadrar con el.
+    @Positive(message = "El total liquidado debe ser mayor que cero") BigDecimal settledAmount) {
+
+  /** Compat: sin total liquidado. */
+  public BuyTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      BigDecimal fee,
+      OffsetDateTime transactionDate,
+      String notes,
+      String assetName,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal faceValue,
+      LocalDate maturityDate,
+      BigDecimal couponRate,
+      Boolean autoReinvestment,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees,
+      LocalDateTime localExecutionTime) {
+    this(
+        assetSymbol,
+        assetType,
+        quantity,
+        pricePerUnit,
+        fee,
+        transactionDate,
+        notes,
+        assetName,
+        exchange,
+        broker,
+        currency,
+        faceValue,
+        maturityDate,
+        couponRate,
+        autoReinvestment,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        localExecutionTime,
+        null);
+  }
 
   public BuyTransactionRequest(
       String assetSymbol,
@@ -79,7 +126,7 @@ public record BuyTransactionRequest(
         brokerCommission,
         brokerIva,
         otherFees,
-        null);
+        (LocalDateTime) null);
   }
 
   /**

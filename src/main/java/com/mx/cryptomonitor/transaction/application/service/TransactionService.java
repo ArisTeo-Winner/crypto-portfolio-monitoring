@@ -26,6 +26,7 @@ import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort.AssetDisplay;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogRefreshPort;
 import com.mx.cryptomonitor.shared.event.TransactionRegisteredEvent;
+import com.mx.cryptomonitor.shared.identity.ListingMarkets;
 import com.mx.cryptomonitor.transaction.application.dto.request.BuyTransactionRequest;
 import com.mx.cryptomonitor.transaction.application.dto.request.DividendTransactionRequest;
 import com.mx.cryptomonitor.transaction.application.dto.request.ImportedStockTransactionRequest;
@@ -57,6 +58,7 @@ import com.mx.cryptomonitor.transaction.domain.model.DividendOrigin;
 import com.mx.cryptomonitor.transaction.domain.model.DividendType;
 import com.mx.cryptomonitor.transaction.domain.model.ImportSource;
 import com.mx.cryptomonitor.transaction.domain.model.OperationTimestamps;
+import com.mx.cryptomonitor.transaction.domain.model.SettledAmountSource;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.DividendDetailRepository;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -131,6 +133,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             request.brokerCommission(),
             request.brokerIva(),
             request.otherFees()));
+    applyManualSettlement(userId, response, request.settledAmount());
     return response;
   }
 
@@ -154,7 +157,35 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             request.brokerCommission(),
             request.brokerIva(),
             request.otherFees()));
+    applyManualSettlement(userId, response, request.settledAmount());
     return response;
+  }
+
+  /**
+   * Total liquidado capturado en el alta (ADR-0045 D1): se guarda como neto {@code USER_ENTERED} y
+   * se recalcula lo que depende del costo. Una repetición idempotente que ya lo tiene no lo vuelve a
+   * aplicar.
+   */
+  private void applyManualSettlement(
+      UUID userId, TransactionResponse response, BigDecimal settledAmount) {
+    if (settledAmount == null) {
+      return;
+    }
+    boolean applied =
+        transactionRepository
+            .findByTransactionIdAndUserId(response.transactionId(), userId)
+            .filter(transaction -> !transaction.hasSettledAmount())
+            .map(
+                transaction -> {
+                  transaction.applySettlement(
+                      settledAmount, null, SettledAmountSource.USER_ENTERED, null);
+                  transactionRepository.save(transaction);
+                  return true;
+                })
+            .orElse(false);
+    if (applied) {
+      resyncUserLedger(userId);
+    }
   }
 
   private FrictionBreakdown manualBreakdown(
@@ -228,6 +259,31 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     transaction.setFee(newFee);
   }
 
+  /**
+   * ADR-0045 D6. Un total liquidado en el request se usa. Sin él, el neto guardado se conserva si la
+   * edición no tocó cantidad, precio ni comisión, y se borra si los tocó: un monto del comprobante
+   * que ya no corresponde a la operación no se conserva.
+   */
+  private static void applySettlementOnUpdate(
+      Transaction transaction,
+      UpdateTransactionRequest request,
+      BigDecimal previousQuantity,
+      BigDecimal previousPrice,
+      BigDecimal previousFee) {
+    if (request.settledAmount() != null) {
+      transaction.applySettlement(
+          request.settledAmount(), null, SettledAmountSource.USER_ENTERED, null);
+      return;
+    }
+    boolean costInputsChanged =
+        numberChanged(previousQuantity, transaction.getQuantity())
+            || numberChanged(previousPrice, transaction.getPricePerUnit())
+            || numberChanged(previousFee, transaction.getFee());
+    if (costInputsChanged && transaction.hasSettledAmount()) {
+      transaction.clearSettlement();
+    }
+  }
+
   private FrictionSide frictionSideFor(String transactionType) {
     return switch (transactionType) {
       case "BUY" -> FrictionSide.BUY;
@@ -251,7 +307,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             || numberChanged(stored.getFee(), request.fee())
             || numberChanged(stored.getBrokerCommission(), request.brokerCommission())
             || numberChanged(stored.getBrokerIva(), request.brokerIva())
-            || numberChanged(stored.getOtherFees(), request.otherFees());
+            || numberChanged(stored.getOtherFees(), request.otherFees())
+            || numberChanged(stored.getSettledAmount(), request.settledAmount());
     if (financialChange) {
       throw new ImportedTransactionNotEditableException(
           "La transaccion fue importada de "
@@ -384,22 +441,53 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
           case DRIVEWEALTH -> ImportSource.DRIVEWEALTH;
           case GBM_MX_EQUITY -> ImportSource.GBM_EQUITY;
         };
-    transactionRepository
-        .findByTransactionIdAndUserId(response.transactionId(), userId)
-        .ifPresent(
-            transaction -> {
-              transaction.applyFriction(breakdown);
-              transaction.setImportSource(source);
-              // ADR-0013: fija el binomio de operacion (wall-clock + zona IANA) desde el import y
-              // recalcula executed_at_utc. Si el import no lo trae, se deja para la migracion/F2b.
-              if (request.localExecutionTime() != null && request.executionZoneId() != null) {
-                OperationTimestamps.apply(
-                    transaction, request.localExecutionTime(), request.executionZoneId());
-              }
-              transactionRepository.save(transaction);
-            });
+    boolean settlementApplied =
+        transactionRepository
+            .findByTransactionIdAndUserId(response.transactionId(), userId)
+            .map(
+                transaction -> {
+                  // Una reimportación encuentra la operación ya guardada (ADR-0045 F3): solo se le
+                  // completa el neto que le falte; uno ya guardado no se pisa.
+                  boolean fillSettlement =
+                      !transaction.hasSettledAmount() && request.netAmount() != null;
+                  if (fillSettlement || transaction.getImportSource() != source) {
+                    transaction.applyFriction(breakdown);
+                  }
+                  transaction.setImportSource(source);
+                  if (fillSettlement) {
+                    transaction.applySettlement(
+                        request.netAmount(),
+                        request.principalAmount(),
+                        SettledAmountSource.BROKER_DOCUMENT,
+                        request.settlementDate());
+                  }
+                  // ADR-0013: fija el binomio de operacion (wall-clock + zona IANA) desde el import
+                  // y recalcula executed_at_utc. Si el import no lo trae, se deja para la
+                  // migracion/F2b.
+                  if (request.localExecutionTime() != null && request.executionZoneId() != null) {
+                    OperationTimestamps.apply(
+                        transaction, request.localExecutionTime(), request.executionZoneId());
+                  }
+                  transactionRepository.save(transaction);
+                  return fillSettlement;
+                })
+            .orElse(false);
+    if (settlementApplied) {
+      // El registro ya reconcilió con el costo derivado; el neto del comprobante lo cambia.
+      resyncUserLedger(userId);
+    }
 
     return response;
+  }
+
+  /**
+   * Recalcula lo que depende del costo después de cambiar el neto de una operación ya registrada:
+   * la posición, la ganancia realizada guardada y la foto del portafolio (ADR-0045).
+   */
+  private void resyncUserLedger(UUID userId) {
+    portfolioProjectionSyncPort.reconcileUserPortfolio(userId);
+    transactionRealizedPnlService.rebuildUserRealizedPnl(userId);
+    portfolioProjectionSyncPort.recordUserPortfolioSnapshot(userId);
   }
 
   @Override
@@ -491,6 +579,12 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     .createdAt(OffsetDateTime.now(ZoneOffset.UTC))
                     .build();
             dividendDetailRepository.save(detail);
+            // ADR-0045 F3: el neto recibido del comprobante, si viene, es lo que entró.
+            if (request.settledAmount() != null) {
+              savedTx.applySettlement(
+                  request.settledAmount(), null, SettledAmountSource.USER_ENTERED, null);
+              transactionRepository.save(savedTx);
+            }
 
             transactionAuditPort.logCreateSuccess(
                 userId, describeSuccessfulMutation("Create dividend transaction", response));
@@ -555,6 +649,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
 
             String previousSymbol = transaction.getAssetSymbol();
             BigDecimal previousQuantity = transaction.getQuantity();
+            BigDecimal previousPrice = transaction.getPricePerUnit();
+            BigDecimal previousFee = transaction.getFee();
             LocalDateTime previousTime = transaction.getLocalExecutionTime();
             OffsetDateTime previousDate = transaction.getTransactionDate();
 
@@ -568,6 +664,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     transactionType, request.quantity(), transaction.getPricePerUnit()));
             moveOperationDate(transaction, request);
             applyFrictionOnUpdate(transaction, transactionType, request);
+            applySettlementOnUpdate(
+                transaction, request, previousQuantity, previousPrice, previousFee);
             transaction.setNotes(request.notes());
             transaction.setTransferType(
                 resolveTransferType(transactionType, request.transferType()));
@@ -630,22 +728,31 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             .orElseThrow(() -> new RuntimeException("Transaction not found"));
 
     BigDecimal fee = normalizedFee(transaction.getFee());
-    BigDecimal grossAmount = transaction.getTotalValue();
+    // ADR-0045 D4: con neto del comprobante, el bruto es el reportado y bruto ± fee da el neto.
+    BigDecimal grossAmount =
+        transaction.getReportedGrossAmount() != null
+            ? transaction.getReportedGrossAmount()
+            : transaction.getTotalValue();
     BigDecimal netAmount = null;
     String amountLabel = null;
 
+    // ADR-0045 D2: el neto mostrado es el efectivo de la operación, con la misma regla que el costo.
     if ("BUY".equalsIgnoreCase(transaction.getTransactionType())) {
-      netAmount = grossAmount.add(fee);
+      netAmount = transaction.settledCash();
       amountLabel = "Total Spent";
     } else if ("SELL".equalsIgnoreCase(transaction.getTransactionType())) {
-      netAmount = grossAmount.subtract(fee);
+      netAmount = transaction.settledCash();
       amountLabel = "Total Received";
     } else if ("REDEEM".equalsIgnoreCase(transaction.getTransactionType())) {
-      // faceValue persisted in totalValue at redemption time
-      netAmount = grossAmount;
+      netAmount = transaction.settledCash();
       amountLabel = "Amount Redeemed";
     } else if ("DIVIDEND".equalsIgnoreCase(transaction.getTransactionType())) {
-      netAmount = grossAmount.subtract(fee);
+      BigDecimal taxWithheld =
+          dividendDetailRepository
+              .findByTransactionTransactionId(transaction.getTransactionId())
+              .map(DividendDetail::getTaxWithheld)
+              .orElse(null);
+      netAmount = transaction.settledCash(taxWithheld);
       amountLabel = "Dividend Received";
     }
 
@@ -667,7 +774,11 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         transaction.getImportSource() != null ? transaction.getImportSource().name() : "MANUAL",
         null,
         "COMPLETED",
-        buildFrictionBreakdown(transaction, grossAmount, fee, netAmount));
+        buildFrictionBreakdown(transaction, grossAmount, fee, netAmount),
+        transaction.getSettledAmountSource() != null
+            ? transaction.getSettledAmountSource().name()
+            : null,
+        transaction.getSettlementDate());
   }
 
   private FrictionBreakdownView buildFrictionBreakdown(
@@ -905,7 +1016,10 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             // Pull-once: cataloga el icono del activo si aun no esta (background, no bloquea).
             if (iconPullOnceEnabled) {
               assetCatalogRefreshPort.ensureIconCatalogued(
-                  response.assetSymbol(), response.assetType());
+                  response.assetSymbol(),
+                  response.assetType(),
+                  response.exchange(),
+                  response.currency());
             }
             // ADR-0024: auto-poblado de dividendos. Publicado dentro de la transaccion para que el
             // listener de marketdata corra AFTER_COMMIT (async): no bloquea el registro ni lo
@@ -929,7 +1043,9 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   /**
    * ADR-0024: si la operación recién registrada es una COMPRA de un activo que paga dividendos
    * (STOCK/ETF), publica {@link TransactionRegisteredEvent} para que marketdata pueble su historial
-   * de dividendos automáticamente. Idempotente aguas abajo; se omite en cualquier otro caso.
+   * de dividendos automáticamente y portfolio precargue sus cierres diarios (ADR-0034 D11), que
+   * necesita la bolsa, la moneda y la fecha de la operación. Idempotente aguas abajo; se omite en
+   * cualquier otro caso.
    */
   private void publishDividendSyncTriggerIfEligible(TransactionResponse response) {
     if (!"BUY".equalsIgnoreCase(response.transactionType())) {
@@ -940,7 +1056,13 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         || !DIVIDEND_ELIGIBLE_ASSET_TYPES.contains(assetType.toUpperCase(Locale.ROOT))) {
       return;
     }
-    eventPublisher.publishEvent(new TransactionRegisteredEvent(response.assetSymbol(), assetType));
+    eventPublisher.publishEvent(
+        new TransactionRegisteredEvent(
+            response.assetSymbol(),
+            assetType,
+            ListingMarkets.mic(response.exchange(), response.currency()).orElse(null),
+            response.currency(),
+            response.transactionDate() == null ? null : response.transactionDate().toLocalDate()));
   }
 
   private void validateUpdateRequest(String transactionType, UpdateTransactionRequest request) {

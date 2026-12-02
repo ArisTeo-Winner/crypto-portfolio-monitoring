@@ -13,6 +13,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.mx.cryptomonitor.portfolio.application.port.out.DailyCloseProvider;
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataRateLimitException;
@@ -62,12 +63,15 @@ public class AlphaVantageDailyCloseProvider implements DailyCloseProvider {
         webClient
             .get()
             .uri(
-                "%s/query?function=TIME_SERIES_DAILY&symbol=%s&outputsize=%s&apikey=%s"
-                    .formatted(
-                        baseUrl,
-                        symbol.trim().toUpperCase(Locale.ROOT),
-                        compact ? "compact" : "full",
-                        apiKey))
+                UriComponentsBuilder.fromUriString(baseUrl)
+                    .path("/query")
+                    .queryParam("function", "TIME_SERIES_DAILY")
+                    .queryParam("symbol", "{symbol}")
+                    .queryParam("outputsize", compact ? "compact" : "full")
+                    .queryParam("apikey", "{apiKey}")
+                    .encode()
+                    .buildAndExpand(symbol.trim().toUpperCase(Locale.ROOT), apiKey)
+                    .toUri())
             .retrieve()
             .onStatus(
                 status -> status.value() == 429,

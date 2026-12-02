@@ -21,4 +21,17 @@ public interface TradingSessionQueryPort {
    * descarta nada. Pensado para filtrar al leer: si el calendario se corrige, la respuesta cambia.
    */
   boolean isClosedDay(String market, LocalDate date);
+
+  /**
+   * Sesión anterior a {@code date} (estrictamente antes), según el mismo calendario conciliado. Es
+   * el "ayer" del resumen del día (ADR-0046 D2). Vacío si el mercado no tiene calendario.
+   */
+  default Optional<LocalDate> previousSession(String market, LocalDate date) {
+    return Optional.empty();
+  }
+
+  /** Si la sesión regular está abierta en este momento. Un mercado sin calendario da false. */
+  default boolean isOpenNow(String market) {
+    return false;
+  }
 }

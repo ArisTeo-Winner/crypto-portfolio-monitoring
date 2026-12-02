@@ -84,6 +84,38 @@ public class PortfolioPerformancePresentationService {
         moneyPresentationConverter.toDisplay(base.unrealizedPnl(), ctx));
   }
 
+  /**
+   * Historial calculado directamente en la moneda del usuario (ADR-0044): el motor lleva cada
+   * operación y cada precio a la base con el tipo de cambio de su día, así que aquí no se multiplica
+   * nada; solo se declara la moneda y se adjunta el envelope. Si no hay tipo de cambio de hoy, el
+   * contexto cae a USD y el historial se calcula en dólares (ADR-0044 D6).
+   *
+   * @param computeIn calcula el historial en la moneda dada ({@code USD} o {@code MXN})
+   */
+  public PortfolioHistoryResponse presentHistoryComputedIn(
+      Function<String, PortfolioHistoryResponse> computeIn, PresentationCurrency target) {
+    PresentationContext ctx = moneyPresentationConverter.resolve(target);
+    PortfolioHistoryResponse base = computeIn.apply(ctx.currency().name());
+    PortfolioHistoryMeta baseMeta = base.meta();
+    PortfolioHistoryMeta meta =
+        new PortfolioHistoryMeta(
+            baseMeta.range(),
+            baseMeta.resolution(),
+            baseMeta.from(),
+            baseMeta.to(),
+            ctx.currency().name(),
+            baseMeta.points(),
+            baseMeta.returns(),
+            baseMeta.partial(),
+            baseMeta.unavailableSymbols(),
+            moneyPresentationConverter.toEnvelope(ctx));
+    return new PortfolioHistoryResponse(meta, base.series());
+  }
+
+  /**
+   * Convierte un historial en dólares con el tipo de cambio de hoy (regla v1 de ADR-0010). El
+   * endpoint del historial ya no lo usa (ADR-0044): cambia el costo de las compras en pesos.
+   */
   public PortfolioHistoryResponse present(
       PortfolioHistoryResponse base, PresentationCurrency target) {
     PresentationContext ctx = moneyPresentationConverter.resolve(target);

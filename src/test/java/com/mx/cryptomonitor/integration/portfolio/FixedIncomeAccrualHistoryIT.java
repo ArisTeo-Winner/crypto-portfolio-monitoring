@@ -24,10 +24,13 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
+import com.mx.cryptomonitor.marketdata.application.port.out.FxRatePort;
+import com.mx.cryptomonitor.marketdata.application.port.out.UsdMxnRateDetail;
 import com.mx.cryptomonitor.marketdata.domain.model.FxRateDailyEntity;
 import com.mx.cryptomonitor.marketdata.domain.repository.FxRateDailyRepository;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
@@ -60,6 +63,9 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
   @Autowired private UserRepository userRepository;
   @Autowired private TransactionRepository transactionRepository;
   @Autowired private FxRateDailyRepository fxRateDailyRepository;
+  // El tipo de cambio de hoy (tarjeta de balance y punto de hoy en base MXN) viene de un proveedor
+  // en vivo: se fija para que el resultado no dependa de la red.
+  @MockitoBean private FxRatePort fxRatePort;
 
   private User user;
 
@@ -84,6 +90,11 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
     OffsetDateTime operation = OffsetDateTime.now(ZoneOffset.UTC).minusDays(30);
     LocalDate maturity = operation.toLocalDate().plusDays(90);
     seedUsdMxn(operation.toLocalDate().minusDays(20), LocalDate.now(ZoneOffset.UTC).plusDays(1));
+    org.mockito.Mockito.when(fxRatePort.usdMxnRate()).thenReturn(java.util.Optional.of(USD_MXN));
+    org.mockito.Mockito.when(fxRatePort.usdMxnRateDetail())
+        .thenReturn(
+            java.util.Optional.of(
+                new UsdMxnRateDetail(USD_MXN, "TEST", OffsetDateTime.now(ZoneOffset.UTC))));
     transactionRepository.saveAndFlush(
         Transaction.builder()
             .user(user)
@@ -131,6 +142,35 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
         ((Number) JsonPath.read(body, "$.series[" + (series.size() - 1) + "].value")).doubleValue();
     // ~1/3 devengado: (980 + (1000-980)/3) / 20 ≈ 49.33; entre costo y nominal, ya en dólares.
     assertThat(lastValue).isBetween(49.001, 49.999);
+  }
+
+  /** ADR-0044: con moneda base MXN un CETES en pesos se grafica en pesos, sin ida y vuelta. */
+  @Test
+  void withMxnBaseThePesoBondIsChartedInExactPesos() throws Exception {
+    user.setPreferredCurrency("MXN");
+    userRepository.saveAndFlush(user);
+
+    String body =
+        mockMvc
+            .perform(
+                get("/api/v1/me/portfolio/history")
+                    .param("range", "30d")
+                    .param("assetTypes", "GOVERNMENT_BOND")
+                    .with(authentication(authToken())))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    assertThat((String) JsonPath.read(body, "$.meta.currency")).isEqualTo("MXN");
+    double totalInvested =
+        ((Number) JsonPath.read(body, "$.meta.returns.totalInvested")).doubleValue();
+    assertThat(totalInvested).isEqualTo(980.0);
+    List<Object> series = JsonPath.read(body, "$.series");
+    double lastValue =
+        ((Number) JsonPath.read(body, "$.series[" + (series.size() - 1) + "].value")).doubleValue();
+    // ~1/3 devengado: 980 + (1000-980)/3 ≈ 986.67 MXN, sin pasar por dólares.
+    assertThat(lastValue).isBetween(980.01, 999.99);
   }
 
   @Test

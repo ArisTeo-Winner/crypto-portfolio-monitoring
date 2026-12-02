@@ -7,10 +7,12 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioAssetUnivers
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioAssetUniversePort.PortfolioAssetReference;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.service.CurrencyConverter;
 import com.mx.cryptomonitor.portfolio.application.service.DailyPriceHistoryStore;
 import com.mx.cryptomonitor.portfolio.application.service.GetPortfolioTotalHistoryService;
 import com.mx.cryptomonitor.portfolio.application.service.PriceListing;
@@ -267,6 +270,111 @@ class GetPortfolioTotalHistoryServiceTest {
 
     org.mockito.Mockito.verify(marketPriceHistoryPort)
         .getPriceHistory(eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class));
+  }
+
+  /**
+   * ADR-0044, el caso del dueño: BIMBOA comprada en pesos y WETO en dólares, con moneda base MXN.
+   * FIX de 20.00 el día de las compras y de 19.00 el día del punto.
+   */
+  @Test
+  void withMxnBaseThePesoPositionIsNotConvertedAndTheDollarOneIsAtEachDaysFix() {
+    DailyPriceHistoryStore store = org.mockito.Mockito.mock(DailyPriceHistoryStore.class);
+    GetPortfolioTotalHistoryService withStore = mxnBaseService(store, "18.00");
+    UUID userId = UUID.randomUUID();
+    Instant buyDay =
+        Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS).minusSeconds(10 * 86400L);
+    Instant pointDay = buyDay.plusSeconds(86400L);
+    when(transactionHistoryPort.getTransactionsByUser(userId))
+        .thenReturn(List.of(bmvBuy("BIMBOA", buyDay, "XMEX"), bmvBuy("WETO", buyDay, "XNAS")));
+    when(portfolioAssetUniversePort.getAssetsByUser(userId)).thenReturn(List.of());
+    when(fxRateHistoryPort.usdMxnRateOn(any())).thenReturn(Optional.of(new BigDecimal("20.00")));
+    when(fxRateHistoryPort.usdMxnRatesBetween(any(), any()))
+        .thenReturn(
+            new TreeMap<>(
+                java.util.Map.of(
+                    utcDate(buyDay), new BigDecimal("20.00"),
+                    utcDate(pointDay), new BigDecimal("19.00"))));
+    when(store.series(eq(new PriceListing("MX", "BIMBOA", "MXN", "XMEX")), any()))
+        .thenReturn(List.of(new PricePoint(pointDay, new BigDecimal("71.78"))));
+    // En 1M EUA es intradía y sale de la cadena de proveedores, en dólares.
+    when(marketPriceHistoryPort.getPriceHistory(
+            eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class)))
+        .thenReturn(List.of(new PricePoint(pointDay, new BigDecimal("0.20"))));
+
+    PortfolioHistoryResult result = withStore.getTotalHistory(userId, "1M", "STOCK", "MXN");
+
+    // Costo: 887.70 MXN tal cual + 1.65 USD × 20.00 = 920.70 MXN.
+    assertThat(result.returnMetrics().totalInvested()).isEqualByComparingTo("920.70");
+    // Valor del día: 15 × 71.78 MXN + 15 × 0.20 USD × 19.00 = 1,076.70 + 57.00 = 1,133.70 MXN.
+    assertThat(result.series())
+        .anySatisfy(p -> assertThat(p.value()).isEqualByComparingTo("1133.70"));
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).seriesInUsd(any(), any());
+  }
+
+  @Test
+  void withMxnBaseTodaysPointUsesTodaysRateLikeTheBalanceCard() {
+    GetPortfolioTotalHistoryService mxn = mxnBaseService(null, "18.00");
+    UUID userId = UUID.randomUUID();
+    Instant today = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS);
+    Instant buyDay = today.minusSeconds(10 * 86400L);
+    when(transactionHistoryPort.getTransactionsByUser(userId))
+        .thenReturn(List.of(bmvBuy("WETO", buyDay, "XNAS")));
+    when(portfolioAssetUniversePort.getAssetsByUser(userId)).thenReturn(List.of());
+    when(fxRateHistoryPort.usdMxnRateOn(any())).thenReturn(Optional.of(new BigDecimal("20.00")));
+    when(fxRateHistoryPort.usdMxnRatesBetween(any(), any()))
+        .thenReturn(new TreeMap<>(java.util.Map.of(utcDate(buyDay), new BigDecimal("20.00"))));
+    when(marketPriceHistoryPort.getPriceHistory(
+            eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class)))
+        .thenReturn(List.of(new PricePoint(today, new BigDecimal("0.20"))));
+
+    PortfolioHistoryResult result = mxn.getTotalHistory(userId, "1M", "STOCK", "MXN");
+
+    // 15 × 0.20 USD × 18.00 (hoy), no el FIX de 20.00 del último día publicado.
+    assertThat(result.series())
+        .anySatisfy(p -> assertThat(p.value()).isEqualByComparingTo("54.00"));
+  }
+
+  @Test
+  void withMxnBaseTheProviderChainIsConvertedFromDollars() {
+    GetPortfolioTotalHistoryService mxn = mxnBaseService(null, "18.00");
+    UUID userId = UUID.randomUUID();
+    Instant buyDay =
+        Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS).minusSeconds(10 * 86400L);
+    Instant pointDay = buyDay.plusSeconds(86400L);
+    when(transactionHistoryPort.getTransactionsByUser(userId))
+        .thenReturn(List.of(bmvBuy("WETO", buyDay, "XNAS")));
+    when(portfolioAssetUniversePort.getAssetsByUser(userId)).thenReturn(List.of());
+    when(fxRateHistoryPort.usdMxnRateOn(any())).thenReturn(Optional.of(new BigDecimal("20.00")));
+    when(fxRateHistoryPort.usdMxnRatesBetween(any(), any()))
+        .thenReturn(new TreeMap<>(java.util.Map.of(utcDate(buyDay), new BigDecimal("19.50"))));
+    when(marketPriceHistoryPort.getPriceHistory(
+            eq(AssetType.STOCK), eq("WETO"), any(ChartResolution.class)))
+        .thenReturn(List.of(new PricePoint(pointDay, new BigDecimal("0.20"))));
+
+    PortfolioHistoryResult result = mxn.getTotalHistory(userId, "1M", "STOCK", "MXN");
+
+    // Sin FIX propio del día del punto se usa el anterior: 15 × 0.20 × 19.50 = 58.50 MXN.
+    assertThat(result.series())
+        .anySatisfy(p -> assertThat(p.value()).isEqualByComparingTo("58.50"));
+    assertThat(result.returnMetrics().totalInvested()).isEqualByComparingTo("33.00");
+  }
+
+  private GetPortfolioTotalHistoryService mxnBaseService(
+      DailyPriceHistoryStore store, String todayRate) {
+    CurrencyConverter converter = org.mockito.Mockito.mock(CurrencyConverter.class);
+    when(converter.todayUsdMxnRate()).thenReturn(Optional.of(new BigDecimal(todayRate)));
+    return new GetPortfolioTotalHistoryService(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        symbol -> List.of(),
+        store,
+        converter);
+  }
+
+  private static LocalDate utcDate(Instant instant) {
+    return instant.atZone(ZoneOffset.UTC).toLocalDate();
   }
 
   private static PortfolioTransactionSnapshot bmvBuy(String symbol, Instant day, String mic) {

@@ -50,9 +50,7 @@ public class EodhdDailyCloseProvider implements DailyCloseProvider {
 
   @Override
   public boolean supports(String market) {
-    return apiToken != null
-        && !apiToken.isBlank()
-        && ("US".equals(market) || "MX".equals(market));
+    return apiToken != null && !apiToken.isBlank() && ("US".equals(market) || "MX".equals(market));
   }
 
   @Override

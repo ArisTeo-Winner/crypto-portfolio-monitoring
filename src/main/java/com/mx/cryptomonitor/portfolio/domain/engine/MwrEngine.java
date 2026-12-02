@@ -97,13 +97,13 @@ public class MwrEngine {
 
     for (PortfolioAccountingTransaction tx : transactions) {
       long t = tx.time().getEpochSecond();
-      double gross = safeDouble(tx.grossValue());
-      double fee = safeDouble(tx.fee());
+      // ADR-0045 D2: el flujo es el efectivo de la operación (neto del comprobante si lo hay).
+      double cash = safeDouble(tx.settledCash());
 
       if ("BUY".equalsIgnoreCase(tx.transactionType())) {
-        flows.add(new CashFlow(t, -(gross + fee)));
+        flows.add(new CashFlow(t, -cash));
       } else if ("SELL".equalsIgnoreCase(tx.transactionType())) {
-        flows.add(new CashFlow(t, gross - fee));
+        flows.add(new CashFlow(t, cash));
       }
     }
 

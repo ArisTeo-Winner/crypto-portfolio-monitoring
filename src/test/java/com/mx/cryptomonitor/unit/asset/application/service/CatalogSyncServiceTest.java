@@ -345,7 +345,7 @@ class CatalogSyncServiceTest {
         .thenReturn(Map.of("BTC", "https://assets.coingecko.com/btc.png"));
     when(catalogRepository.save(any(AssetCatalogEntity.class))).thenReturn(null);
 
-    syncService.ensureIconCatalogued("btc", "crypto");
+    syncService.ensureIconCatalogued("btc", "crypto", null, null);
 
     // ADR-0008: sin placeholder de nombre. CRYPTO no tiene proveedor de nombre on-demand, asi que
     // el nombre queda null hasta resolverse por STATIC_CRYPTOS/FMP (el front muestra el simbolo).
@@ -367,7 +367,7 @@ class CatalogSyncServiceTest {
                 "duplicate key value violates unique constraint \"asset_catalog_pkey\""));
 
     // Carrera on-demand: otro hilo ya inserto BTC. El save no debe propagar la excepcion.
-    syncService.ensureIconCatalogued("btc", "crypto");
+    syncService.ensureIconCatalogued("btc", "crypto", null, null);
 
     verify(catalogRepository).save(any(AssetCatalogEntity.class));
   }
@@ -378,7 +378,7 @@ class CatalogSyncServiceTest {
     when(cryptoLogoPort.fetchLogosBySymbol(List.of("XYZ"))).thenReturn(Map.of());
     when(catalogRepository.save(any(AssetCatalogEntity.class))).thenReturn(null);
 
-    syncService.ensureIconCatalogued("xyz", "CRYPTO");
+    syncService.ensureIconCatalogued("xyz", "CRYPTO", null, null);
 
     // ADR-0008: name null (sin placeholder de simbolo) para un CRYPTO on-demand sin nombre.
     AssetCatalogDto expected =
@@ -408,7 +408,7 @@ class CatalogSyncServiceTest {
                     .updatedAt(OffsetDateTime.now())
                     .build()));
 
-    syncService.ensureIconCatalogued("BTC", "CRYPTO");
+    syncService.ensureIconCatalogued("BTC", "CRYPTO", null, null);
 
     verify(catalogRepository, never()).save(any());
     verify(redisService, never()).saveEntry(any());
@@ -420,7 +420,7 @@ class CatalogSyncServiceTest {
     when(catalogRepository.findById("SPX")).thenReturn(Optional.empty());
     when(catalogRepository.save(any(AssetCatalogEntity.class))).thenReturn(null);
 
-    syncService.ensureIconCatalogued("SPX", "INDEX");
+    syncService.ensureIconCatalogued("SPX", "INDEX", null, null);
 
     ArgumentCaptor<AssetCatalogEntity> captor = ArgumentCaptor.forClass(AssetCatalogEntity.class);
     verify(catalogRepository).save(captor.capture());
@@ -443,10 +443,54 @@ class CatalogSyncServiceTest {
                     .updatedAt(OffsetDateTime.now())
                     .build()));
 
-    syncService.ensureIconCatalogued("SPX", "INDEX");
+    syncService.ensureIconCatalogued("SPX", "INDEX", null, null);
 
     verify(catalogRepository, never()).save(any());
     verify(cryptoLogoPort, never()).fetchLogosBySymbol(any());
+  }
+
+  @Test
+  void ensureIconCataloguedCompletesAStockThatTheIconLeftWithoutExchangeOrCurrency() {
+    AssetCatalogEntity bimboa =
+        AssetCatalogEntity.builder()
+            .symbol("BIMBOA")
+            .assetType("STOCK")
+            .logoUrl("https://x/bimboa.png")
+            .logoStatus("RESOLVED")
+            .popular(false)
+            .updatedAt(OffsetDateTime.now())
+            .build();
+    when(catalogRepository.findById("BIMBOA")).thenReturn(Optional.of(bimboa));
+
+    syncService.ensureIconCatalogued("BIMBOA", "STOCK", null, "mxn");
+
+    ArgumentCaptor<AssetCatalogEntity> captor = ArgumentCaptor.forClass(AssetCatalogEntity.class);
+    verify(catalogRepository).save(captor.capture());
+    assertThat(captor.getValue().getCurrency()).isEqualTo("MXN");
+    assertThat(captor.getValue().getExchange()).isNull();
+    verify(redisService)
+        .saveEntry(
+            new AssetCatalogDto(
+                "BIMBOA", null, "STOCK", "https://x/bimboa.png", null, "MXN", null));
+  }
+
+  @Test
+  void ensureIconCataloguedDoesNotGiveTheSymbolTheListingOfASicPurchase() {
+    AssetCatalogEntity nvda =
+        AssetCatalogEntity.builder()
+            .symbol("NVDA")
+            .assetType("STOCK")
+            .logoUrl("https://x/nvda.png")
+            .logoStatus("RESOLVED")
+            .popular(false)
+            .updatedAt(OffsetDateTime.now())
+            .build();
+    when(catalogRepository.findById("NVDA")).thenReturn(Optional.of(nvda));
+
+    syncService.ensureIconCatalogued("NVDA", "STOCK", "SIC", "MXN");
+
+    verify(catalogRepository, never()).save(any());
+    verify(redisService, never()).saveEntry(any());
   }
 
   @Test

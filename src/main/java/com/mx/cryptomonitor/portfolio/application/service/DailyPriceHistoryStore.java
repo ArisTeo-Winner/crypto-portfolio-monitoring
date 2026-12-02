@@ -2,16 +2,19 @@ package com.mx.cryptomonitor.portfolio.application.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +25,8 @@ import com.mx.cryptomonitor.marketdata.application.port.out.TradingSessionQueryP
 import com.mx.cryptomonitor.portfolio.application.port.out.DailyCloseProvider;
 import com.mx.cryptomonitor.portfolio.application.port.out.DailyCloseProvider.DailyClose;
 import com.mx.cryptomonitor.portfolio.application.port.out.PriceHistoryCachePort;
+import com.mx.cryptomonitor.portfolio.application.service.DailyPriceStoreWriter.HeadOutcome;
+import com.mx.cryptomonitor.portfolio.application.service.DailyPriceStoreWriter.SourcedClose;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.DailyPriceBarEntity;
 import com.mx.cryptomonitor.portfolio.domain.model.DailyPriceCoverageEntity;
@@ -50,6 +55,9 @@ public class DailyPriceHistoryStore {
   private static final int PRICE_SCALE = 8;
   private static final String USD = "USD";
   private static final String MXN = "MXN";
+  // D6 rev. 3: una primera barra hasta 7 días después del inicio pedido cuenta como alcanzarlo
+  // (inicio en fin de semana o en una racha de festivos, como Semana Santa en la BMV).
+  private static final int HEAD_TOLERANCE_DAYS = 7;
 
   private final DailyPriceBarRepository bars;
   private final DailyPriceCoverageRepository coverages;
@@ -60,6 +68,9 @@ public class DailyPriceHistoryStore {
   private final PriceHistoryCachePort locks;
   private final CurrentAssetPriceResolver livePrices;
   private final FxRateHistoryPort fxRates;
+  private final Clock clock;
+  private final Duration historyFloorRecheck;
+  private final Duration headRetry;
 
   public DailyPriceHistoryStore(
       DailyPriceBarRepository bars,
@@ -70,7 +81,11 @@ public class DailyPriceHistoryStore {
       StockSplitPort stockSplitPort,
       PriceHistoryCachePort locks,
       CurrentAssetPriceResolver livePrices,
-      FxRateHistoryPort fxRates) {
+      FxRateHistoryPort fxRates,
+      Clock clock,
+      @Value("${portfolio.price-history.store.history-floor-recheck:P30D}")
+          Duration historyFloorRecheck,
+      @Value("${portfolio.price-history.store.head-retry:PT6H}") Duration headRetry) {
     this.bars = bars;
     this.coverages = coverages;
     this.writer = writer;
@@ -80,6 +95,9 @@ public class DailyPriceHistoryStore {
     this.locks = locks;
     this.livePrices = livePrices;
     this.fxRates = fxRates;
+    this.clock = clock;
+    this.historyFloorRecheck = historyFloorRecheck;
+    this.headRetry = headRetry;
   }
 
   /**
@@ -150,21 +168,32 @@ public class DailyPriceHistoryStore {
     return series;
   }
 
+  /**
+   * D11: cobertura desde {@code from} hasta la última sesión terminada, sin armar la serie ni pedir
+   * el precio de hoy. Pasa por el mismo camino que la gráfica (candado, tramos, D6 rev. 3).
+   */
+  public void prewarm(PriceListing listing, LocalDate from) {
+    sessions
+        .lastCompletedSession(listing.market())
+        .filter(end -> !from.isAfter(end))
+        .ifPresent(end -> ensureCovered(listing, from, end));
+  }
+
   // D4: como máximo dos tramos; la cobertura es contigua, así que nunca quedan huecos.
   private void ensureCovered(PriceListing listing, LocalDate from, LocalDate end) {
     Optional<DailyPriceCoverageEntity> coverage =
         coverages.findById(new DailyPriceCoverageId(listing.market(), listing.symbol()));
     List<Segment> missing = new ArrayList<>();
     if (coverage.isEmpty()) {
-      missing.add(new Segment(from, end, false));
+      missing.add(new Segment(from, end, false, true));
     } else {
       LocalDate coveredFrom = coverage.get().getCoveredFrom();
       LocalDate coveredTo = coverage.get().getCoveredTo();
-      if (from.isBefore(coveredFrom)) {
-        missing.add(new Segment(from, coveredFrom.minusDays(1), true));
+      if (from.isBefore(coveredFrom) && headDue(coverage.get())) {
+        missing.add(new Segment(from, coveredFrom.minusDays(1), true, true));
       }
       if (end.isAfter(coveredTo)) {
-        missing.add(new Segment(coveredTo.plusDays(1), end, false));
+        missing.add(new Segment(coveredTo.plusDays(1), end, false, false));
       }
     }
     if (missing.isEmpty()) {
@@ -184,15 +213,29 @@ public class DailyPriceHistoryStore {
     }
   }
 
+  /**
+   * D6 rev. 3: el tramo anterior a la cobertura que la cadena no alcanzó se vuelve a pedir pasado
+   * un plazo. Si un proveedor falló, a las 6 horas; si todos respondieron sin datos tan viejos,
+   * cada 30 días, por si un plan o un proveedor nuevo ya llega más atrás.
+   */
+  private boolean headDue(DailyPriceCoverageEntity coverage) {
+    OffsetDateTime checkedAt = coverage.getHeadCheckedAt();
+    if (checkedAt == null) {
+      return true;
+    }
+    Duration wait = coverage.getHistoryFloor() != null ? historyFloorRecheck : headRetry;
+    return !checkedAt.plus(wait).isAfter(OffsetDateTime.now(clock));
+  }
+
   private void persist(PriceListing listing, Segment segment, Fetched fetched) {
     try {
       writer.save(
           listing,
-          fetched.provider(),
           fetched.closes(),
           segment.from(),
           segment.to(),
-          segment.backward());
+          segment.backward(),
+          fetched.head());
     } catch (RuntimeException ex) {
       // Escritura concurrente o falla de la base: la cobertura no cambia y se reintenta después.
       log.warn(
@@ -203,25 +246,54 @@ public class DailyPriceHistoryStore {
     }
   }
 
+  /**
+   * Pide el tramo a la cadena. En la cola (D13) basta la primera respuesta. En el inicio de un
+   * tramo (D6 rev. 3) un proveedor con menos historia, o sin el símbolo, no lo cierra: lo que le
+   * faltó se pide al siguiente, y el resultado dice si alguno llegó al inicio pedido.
+   */
   private Optional<Fetched> fetch(PriceListing listing, Segment segment) {
+    List<SourcedClose> merged = new ArrayList<>();
+    LocalDate pendingTo = segment.to();
+    boolean answered = false;
+    boolean failed = false;
+    boolean reached = false;
     for (DailyCloseProvider provider : providers) {
       if (!provider.supports(listing.market())) {
         continue;
       }
+      Segment ask = new Segment(segment.from(), pendingTo, segment.backward(), segment.head());
       try {
         List<DailyClose> closes =
-            provider.fetchDailyCloses(
-                listing.market(), listing.symbol(), segment.from(), segment.to());
+            toRaw(
+                listing,
+                provider,
+                provider.fetchDailyCloses(listing.market(), listing.symbol(), ask.from(), ask.to()),
+                ask);
         log.info(
             "Cierres de {}/{} {}..{} servidos por {} ({} sesiones)",
             listing.market(),
             listing.symbol(),
-            segment.from(),
-            segment.to(),
+            ask.from(),
+            ask.to(),
             provider.name(),
             closes.size());
-        return Optional.of(new Fetched(provider.name(), toRaw(listing, provider, closes, segment)));
+        answered = true;
+        closes.forEach(c -> merged.add(new SourcedClose(c.date(), c.close(), provider.name())));
+        Optional<LocalDate> first =
+            closes.stream().map(DailyClose::date).min(Comparator.naturalOrder());
+        if (first.isPresent()
+            && !first.get().isAfter(segment.from().plusDays(HEAD_TOLERANCE_DAYS))) {
+          reached = true;
+          break;
+        }
+        if (!segment.head()) {
+          break;
+        }
+        if (first.isPresent()) {
+          pendingTo = first.get().minusDays(1);
+        }
       } catch (RuntimeException ex) {
+        failed = true;
         log.info(
             "{} no dio cierres de {}/{}: {}",
             provider.name(),
@@ -230,8 +302,21 @@ public class DailyPriceHistoryStore {
             ex.getClass().getSimpleName());
       }
     }
-    // Todos fallaron: la cobertura no cambia (D5) y se sirve lo guardado.
-    return Optional.empty();
+    if (!answered) {
+      // Todos fallaron: la cobertura no cambia (D5) y se sirve lo guardado.
+      return Optional.empty();
+    }
+    HeadOutcome head =
+        reached ? HeadOutcome.REACHED : failed ? HeadOutcome.INCOMPLETE : HeadOutcome.EXHAUSTED;
+    if (segment.head() && head != HeadOutcome.REACHED) {
+      log.info(
+          "Ningun proveedor tiene cierres de {}/{} desde {} ({})",
+          listing.market(),
+          listing.symbol(),
+          segment.from(),
+          head);
+    }
+    return Optional.of(new Fetched(merged, head));
   }
 
   // D2/R3: se guarda siempre el cierre crudo; un precio ajustado por splits se des-ajusta.
@@ -276,7 +361,11 @@ public class DailyPriceHistoryStore {
     return date.atStartOfDay().atOffset(ZoneOffset.UTC);
   }
 
-  private record Segment(LocalDate from, LocalDate to, boolean backward) {}
+  /**
+   * @param head es el inicio de lo que se sabe del símbolo (primera descarga o tramo hacia atrás):
+   *     ahí se recorre la cadena completa (D6 rev. 3)
+   */
+  private record Segment(LocalDate from, LocalDate to, boolean backward, boolean head) {}
 
-  private record Fetched(String provider, List<DailyClose> closes) {}
+  private record Fetched(List<SourcedClose> closes, HeadOutcome head) {}
 }

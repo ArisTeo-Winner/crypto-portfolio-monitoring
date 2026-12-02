@@ -35,9 +35,35 @@ public class AssetController {
   private final AssetSearchRateLimiter assetSearchRateLimiter;
 
   @Operation(
+      summary = "Activos populares por tipo",
+      description =
+          "Devuelve los 10 activos mas populares de cada tipo (stocks, etfs, cryptos,"
+              + " governmentBonds) para la vista inicial del modal Seleccionar Activo, antes de"
+              + " que el usuario escriba una busqueda.")
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "Activos populares agrupados por tipo",
+            content = @Content(mediaType = "application/json")),
+        @ApiResponse(responseCode = "500", description = "Error interno del servidor")
+      })
+  @GetMapping("/popular")
+  public Map<String, List<AssetOptionResponse>> getPopular() {
+    return Map.of(
+        "stocks", assetSearchService.getPopular("stock"),
+        "etfs", assetSearchService.getPopular("etf"),
+        "cryptos", assetSearchService.getPopular("crypto"),
+        "governmentBonds", assetSearchService.getPopular("government_bond"));
+  }
+
+  @Operation(
       summary = "Buscar activos para el selector de transacciones",
       description =
-          "Busca activos por simbolo o nombre para alimentar el modal Select Coin del flujo Add Transaction.")
+          "Busca activos por simbolo o nombre para alimentar el modal Seleccionar Activo del"
+              + " flujo Agregar Transaccion. Combina el catalogo propio con los listados por bolsa"
+              + " del proveedor; cada fila trae exchange, mic, currency y country para que el"
+              + " precio se pida a la bolsa correcta. Limitado a 30 peticiones por minuto por IP.")
   @ApiResponses(
       value = {
         @ApiResponse(
@@ -51,15 +77,6 @@ public class AssetController {
         @ApiResponse(responseCode = "429", description = "Rate limit excedido"),
         @ApiResponse(responseCode = "500", description = "Error interno del servidor")
       })
-  @GetMapping("/popular")
-  public Map<String, List<AssetOptionResponse>> getPopular() {
-    return Map.of(
-        "stocks", assetSearchService.getPopular("stock"),
-        "etfs", assetSearchService.getPopular("etf"),
-        "cryptos", assetSearchService.getPopular("crypto"),
-        "governmentBonds", assetSearchService.getPopular("government_bond"));
-  }
-
   @GetMapping("/search")
   public ResponseEntity<AssetSearchResponse> search(
       @RequestParam("q") String query,

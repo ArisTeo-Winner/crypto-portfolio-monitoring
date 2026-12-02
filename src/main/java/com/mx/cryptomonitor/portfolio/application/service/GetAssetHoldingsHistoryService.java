@@ -223,7 +223,8 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
         SplitFactors.adjustQuantity(snapshot.quantity(), factor),
         SplitFactors.adjustPrice(snapshot.pricePerUnit(), factor, COST_SCALE),
         snapshot.totalValue(),
-        snapshot.fee());
+        snapshot.fee(),
+        snapshot.settledCash());
   }
 
   private List<AssetHistoryMarkerResponse> markers(

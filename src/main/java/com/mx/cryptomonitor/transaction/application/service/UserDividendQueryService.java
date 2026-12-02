@@ -73,7 +73,8 @@ public class UserDividendQueryService implements GetUserDividendsUseCase {
         amountPerShare,
         gross,
         tax,
-        gross.subtract(tax),
+        // ADR-0045 F3: lo recibido es el neto del comprobante si existe; si no, bruto − retención.
+        tx.settledCash(detail.getTaxWithheld()),
         detail.getDividendType() == null ? null : detail.getDividendType().name(),
         tx.pricingCurrency());
   }

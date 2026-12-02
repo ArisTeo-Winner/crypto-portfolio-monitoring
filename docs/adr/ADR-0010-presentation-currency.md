@@ -6,6 +6,13 @@
 **Módulo:** `user` (preferencia), `portfolio` (valuación/DTOs), `marketdata` (FX)
 **Relacionado:** [[ADR-0006]] (normalización FX v1), [[ADR-0008]] (Banxico primario), [[ADR-0009]] (trade-date FX)
 
+> **Actualización 2026-11-28 ([[ADR-0044]]):** la gráfica total (`/me/portfolio/history`) ya no se
+> calcula en USD y se multiplica por el spot de hoy. Se calcula directamente en la moneda base del
+> usuario: cada operación al FIX de su fecha, cada punto al FIX de su día y el punto de hoy al tipo de
+> cambio de hoy. Para esa serie quedan reemplazadas la regla "v1: toda al spot de hoy" y la de
+> porcentajes invariantes: el TWR y el MWR de la serie difieren entre USD y MXN. El resto de este ADR
+> (preferencia, envelope, redondeo, valores actuales al spot) sigue vigente.
+
 ## Context
 
 El usuario quiere que, al elegir **MXN** como "moneda por defecto", todas las tarjetas del dashboard
@@ -62,8 +69,10 @@ descuadrar centavos al sumar partes convertidas.
 
 ### Tasa
 - Valores actuales → spot vigente (`FxRatePort`, FIX Banxico, `market_fx_snapshot`).
-- Serie histórica del chart → **v1: toda al spot de hoy** (snapshot coherente); **v2: cada punto al FIX
-  de su fecha** (`fx_rate_daily`, [[ADR-0009]]).
+- Serie histórica del chart → ~~**v1: toda al spot de hoy** (snapshot coherente); **v2: cada punto al FIX
+  de su fecha** (`fx_rate_daily`, [[ADR-0009]]).~~ **Reemplazada por [[ADR-0044]]:** la serie total se
+  calcula en la base, con el FIX de cada día y el tipo de cambio de hoy en el punto de hoy. No se
+  convierte en el borde.
 - Sin tasa disponible → no convertir, devolver `displayCurrency:"USD"` con aviso (sin inventar).
 
 ## Options Considered
@@ -122,5 +131,5 @@ heurística frágil del sufijo `*`. **Rechazada.**
 5. [ ] Frontend: formatear por `displayCurrency`; retirar inferencia por `*` y doble división;
    **reconectar o deprecar** el selector de /settings/preferences a `users.preferred_currency`.
 6. [ ] EUR: deshabilitar en el selector hasta tener par USD/EUR.
-7. [ ] (v2) serie histórica al FIX por fecha; (opcional) recurso `/me/preferences` para el resto de
-   preferencias hoy client-only.
+7. [ ] ~~(v2) serie histórica al FIX por fecha~~ (hecho para la gráfica total en [[ADR-0044]] F1);
+   (opcional) recurso `/me/preferences` para el resto de preferencias hoy client-only.

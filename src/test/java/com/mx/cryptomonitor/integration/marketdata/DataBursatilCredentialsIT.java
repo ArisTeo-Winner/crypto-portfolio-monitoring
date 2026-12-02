@@ -86,8 +86,7 @@ class DataBursatilCredentialsIT {
 
     for (String emisoraSerie : List.of("BIMBOA", "NVDA*")) {
       Map<java.time.LocalDate, com.mx.cryptomonitor.marketdata.domain.model.BmvHistoricalPoint>
-          closes =
-              adapter.getHistory(emisoraSerie, from, to).block(Duration.ofSeconds(15));
+          closes = adapter.getHistory(emisoraSerie, from, to).block(Duration.ofSeconds(15));
       assertThat(closes)
           .as("DataBursatil /v2/historicos sin cierres para %s en dos semanas", emisoraSerie)
           .isNotEmpty();

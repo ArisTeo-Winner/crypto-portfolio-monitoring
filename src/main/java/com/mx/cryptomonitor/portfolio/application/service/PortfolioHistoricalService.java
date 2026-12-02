@@ -13,9 +13,11 @@ import org.springframework.stereotype.Service;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioChartPointResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioChartPort;
+import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioHistoryStorePort;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.domain.model.RealizedPnLPoint;
 
 import lombok.RequiredArgsConstructor;
 
@@ -67,12 +69,20 @@ public class PortfolioHistoricalService implements PortfolioChartPort {
   }
 
   @Override
-  public List<PortfolioChartPointResponse> getRealizedPnl(UUID userId, String range) {
+  public List<PortfolioChartPointResponse> getRealizedPnl(
+      UUID userId, String range, RealizedGainsQueryPort.CostingMethod method) {
     int rangeDays = rangeValidator.validate(range);
     Instant cutoff = Instant.now().minusSeconds((long) rangeDays * 24L * 60L * 60L);
-    return realizedPnLService
-        .fromPersistedSnapshots(transactionHistoryPort.getTransactionsByUser(userId))
-        .stream()
+    List<PortfolioTransactionSnapshot> snapshots =
+        transactionHistoryPort.getTransactionsByUser(userId);
+    // Costo promedio: la ganancia ya guardada por transacción. FIFO: se calcula sobre el efectivo
+    // de cada operación (ADR-0045 D10); el historial completo hace falta para emparejar lotes.
+    List<RealizedPnLPoint> points =
+        method == RealizedGainsQueryPort.CostingMethod.FIFO
+            ? realizedPnLService.calculateFifo(
+                snapshots.stream().map(realizedPnLService::toAccountingTransaction).toList())
+            : realizedPnLService.fromPersistedSnapshots(snapshots);
+    return points.stream()
         .filter(point -> !point.time().isBefore(cutoff))
         .map(
             point ->

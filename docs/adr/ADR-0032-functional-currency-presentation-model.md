@@ -154,6 +154,7 @@ Un valor del SIC (`MELIN·XMEX`) es la **misma clase de acción** que su listado
 - **Serie diaria de un listado XMEX:** cierre de la BMV (EODHD `{TICKER}.MX`, guardado en el histórico inmutable de ADR-0034, porque el plan gratuito da 20 llamadas al día).
 - **Respaldo del SIC:** cierre de EUA de la referencia (D6) × tipo de cambio de ese día.
 - **Gráfica en la base:** la serie nativa se convierte día por día con el tipo de cambio de cada día.
+  - **Implementado para la gráfica total** en [[ADR-0044]] F1 (2026-11-28): con base MXN, la serie de la BMV y la de los bonos en pesos se usan sin convertir; las de USD se llevan a pesos con el FIX de cada día, y el punto de hoy con el tipo de cambio de hoy. Con base USD es al revés. La gráfica de un activo sigue en la moneda de su posición.
 
 ## Options Considered
 

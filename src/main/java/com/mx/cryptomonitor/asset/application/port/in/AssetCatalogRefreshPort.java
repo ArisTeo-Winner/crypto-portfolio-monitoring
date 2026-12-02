@@ -13,8 +13,11 @@ public interface AssetCatalogRefreshPort {
   /**
    * Versión asíncrona best-effort (fire-and-forget), para no bloquear el flujo que la invoca (p.ej.
    * la creación de una transacción). No-op si ya está resuelto o marcado NONE.
+   *
+   * <p>La bolsa y la moneda de la operación se guardan en una acción o ETF del catálogo que no las
+   * tenga: sin ellas, la búsqueda no sabría a qué listado pertenece y escondería el de la BMV.
    */
-  void ensureIconCatalogued(String symbol, String assetType);
+  void ensureIconCatalogued(String symbol, String assetType, String exchange, String currency);
 
   /**
    * Versión síncrona: resuelve/actualiza+cachea íconos y devuelve {@code SYMBOL(upper) -> url} de

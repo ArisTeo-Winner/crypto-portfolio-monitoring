@@ -5,8 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Proveedor de cierres diarios para el almacén de ADR-0034. Se prueban en el orden de {@code
- * @Order}, solo los que atienden el mercado.
+ * Proveedor de cierres diarios para el almacén de ADR-0034. Se prueban en el orden de
+ * {@code @Order}, solo los que atienden el mercado.
  */
 public interface DailyCloseProvider {
 

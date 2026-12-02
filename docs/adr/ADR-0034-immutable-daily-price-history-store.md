@@ -1,6 +1,6 @@
 # ADR-0034: Almacén permanente de velas diarias con cobertura incremental por activo
 
-**Status:** Proposed (revisión 2, 2026-11-22: incluye la BMV en pesos; ver "Revisión 2")
+**Status:** Proposed (revisión 2, 2026-11-22: incluye la BMV en pesos; ver "Revisión 2". Revisión 3, 2026-11-28: D6 ya no da por consultado lo que la cadena no alcanzó)
 **Date:** 2026-11-16
 **Deciders:** Aristeo (owner)
 **Módulo:** `portfolio` (cadena de histórico `CachedMarketPriceHistoryAdapter` + `MarketPriceHistoryProvider`), con dos puertos de `marketdata` (calendario y splits).
@@ -82,7 +82,7 @@ Como máximo dos llamadas; lo habitual es cero o una. Si la petición empieza de
 
 **D5 — Escritura atómica.** Las velas y la nueva cobertura se guardan en la misma transacción. Si el proveedor falla, la cobertura no cambia y se sirve lo que ya existe.
 
-**D6 — Límite de profundidad del proveedor.** Si se pide hacia atrás y la cadena no tiene datos tan antiguos, la cobertura igualmente avanza hasta el `inicio` pedido: ya se sabe que no hay nada más, y no se vuelve a preguntar.
+**D6 — Límite de profundidad del proveedor.** ~~Si se pide hacia atrás y la cadena no tiene datos tan antiguos, la cobertura igualmente avanza hasta el `inicio` pedido: ya se sabe que no hay nada más, y no se vuelve a preguntar.~~ **Reemplazada por la revisión 3 (2026-11-28):** la cobertura solo llega al `inicio` si un proveedor lo alcanzó; ver "Revisión 3".
 
 **D7 — Splits al leer.** Precio servido = cierre crudo ÷ producto de los splits con fecha posterior a la vela (`StockSplitPort`). Los consumidores reciben la misma serie ajustada por splits que esperan hoy; un split nuevo no obliga a borrar ni a descargar nada.
 
@@ -317,6 +317,42 @@ En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local n
 - [x] `FxRateHistoryPort.usdMxnRatesBetween`: una lectura de `fx_rate_daily` por serie y, si faltan días hábiles (hueco de más de 6 días), una sola descarga a Banxico. Antes, convertir día por día podía disparar decenas de descargas.
 - [x] Pruebas: conversión con FIX reales (19.0270 y 19.0228), día sin tipo de cambio, rango cubierto sin descarga, rango con hueco con una descarga, BIMBOA en el total = 56.60 USD.
 
+## Revisión 3 — Hueco de cobertura por planes con poca historia (2026-11-28)
+
+**Hallazgo.** D6 marcaba como consultado el `inicio` pedido aunque los datos no llegaran tan atrás, y en el código "la cadena" era solo el primer proveedor que respondía. Los planes gratuitos recortan la historia: EODHD da 1 año y Massive Stocks Basic 2 (documentación de Massive, *Custom Bars*). Una compra de hace 3 años quedaba con la cobertura desde hace 3 años y solo el último año de barras. Esos 2 años no se volvían a pedir, ni a ese proveedor ni a los siguientes. Lo mismo pasaba si el primer proveedor no tenía el símbolo y respondía vacío. D6 no distinguía entre "el valor no existía" (IPO, cambio de ticker) y "mi plan no llega tan atrás".
+
+**R8 — El inicio de un tramo recorre la cadena completa.** En la primera descarga y en los tramos hacia atrás, un proveedor cuya primera barra cae más de 7 días después del `inicio` no cierra el tramo. Lo que le faltó (`[inicio, primera barra − 1]`) se pide al siguiente. Cada barra guarda el proveedor que la entregó. Los 7 días cubren un `inicio` en fin de semana o en una racha de festivos. La cola (D13) no cambia: basta la primera respuesta.
+
+**R9 — Tres resultados posibles para el inicio:**
+
+| Resultado | Cuándo | `covered_from` | `history_floor` | Se vuelve a pedir |
+|---|---|---|---|---|
+| Alcanzado | Algún proveedor llegó al `inicio` (± 7 días) | `inicio` | vacío | No |
+| Agotado | Todos respondieron y ninguno llega tan atrás | Primera barra real | Primera barra real | Pasados 30 días (`PRICE_HISTORY_FLOOR_RECHECK`), por si un plan o un proveedor nuevo ya llega |
+| Incompleto | Ninguno llegó y al menos uno falló (402, 429, 5xx) | Primera barra real | vacío | Pasadas 6 horas (`PRICE_HISTORY_HEAD_RETRY`); con 1 hora, un proveedor caído todo el día costaba hasta 24 reintentos por símbolo consultado |
+
+`head_checked_at` guarda cuándo se preguntó. Mientras no venza el plazo, una petición anterior a `covered_from` se sirve con lo guardado y sin llamadas. Como `covered_from` ya no baja de la primera barra real, la revisión periódica vuelve a pedir todo el tramo anterior, no solo lo nuevo. La primera descarga sin ninguna barra sigue sin crear cobertura, como antes.
+
+**R10 — Reparación de lo ya marcado.** La migración `V2026_11_28_01` agrega `history_floor` y `head_checked_at`. También recorta a su primera barra las coberturas cuyo `covered_from` quedó más de 7 días antes de ella, para que ese tramo se pida una vez con la cadena completa. Una IPO real termina como "agotado" y no se vuelve a preguntar en 30 días.
+
+**Implementación (2026-11-28):**
+- [x] `DailyPriceHistoryStore.fetch`: R8 y R9; `headDue` decide si toca volver a pedir el tramo anterior.
+- [x] `DailyPriceStoreWriter.save`: proveedor por barra (`SourcedClose`) y resultado del inicio (`HeadOutcome`).
+- [x] Migración `V2026_11_28_01__daily_price_coverage_history_floor.sql` y columnas en `DailyPriceCoverageEntity`.
+- [x] Unit: proveedor con menos historia completado por el siguiente; todos cortos (piso y sin llamadas en 30 días); un proveedor falla (reintento pasado el plazo); piso revisado a los 30 días; sin datos anteriores (ya no se cubre el `inicio`).
+
+### Precarga al registrar una compra (F3, D11) — 2026-11-28
+
+**El evento lleva el listado.** `TransactionRegisteredEvent` (`shared`) traía solo símbolo y tipo, y con eso no se sabe si NVDA es la de NASDAQ o la NVDA* del SIC. Ahora también lleva la bolsa (MIC, con `ListingMarkets.mic`, la misma regla que sella la operación), la moneda y la fecha de la operación. El constructor de dos campos se conserva para dividendos ([[ADR-0024]]), que no los usa.
+
+**Desde la fecha de la operación, no desde la primera del símbolo.** Las operaciones anteriores ya precargaron al registrarse, y lo que quede fuera (posiciones previas a este cambio, precargas fallidas) lo descarga la gráfica al abrirse, como dice D11. Así el listener no tiene que consultar las operaciones del usuario: el almacén guarda datos de mercado, y basta el mercado de esta compra (`PriceListing.ofPurchase`). Si el símbolo también se compró en la otra bolsa, esa serie se carga aparte. La gráfica del usuario sigue la regla de un solo mercado de R1.
+
+**Piezas:**
+- `PriceHistoryPrewarmOnTransactionListener` (`portfolio/infrastructure/inbound/event`): `AFTER_COMMIT`, `@Async` en `priceHistoryPrewarmExecutor` (1 a 2 hilos y cola de 200 que descarta al llenarse: una importación masiva no dispara descargas en paralelo contra proveedores con cuota). Una falla se registra y no toca el registro del usuario.
+- `PrewarmPriceHistoryUseCase` (puerto de entrada) y `PriceHistoryPrewarmService`: arma el listado y no hace nada si el almacén está apagado.
+- `DailyPriceHistoryStore.prewarm`: cobertura desde la fecha hasta la última sesión terminada por el mismo camino que la gráfica (candado D9, tramos D4, D6 rev. 3), sin armar la serie ni pedir el precio de hoy. Una compra de hoy no tiene nada que precargar hasta que cierre la sesión.
+- Interruptor `PRICE_HISTORY_PREWARM_ON_REGISTRATION_ENABLED` (por defecto encendido; apagado en el perfil `test`).
+
 ## Options Considered
 
 ### Option A: Conjunto de rangos por activo (propuesta del owner)
@@ -399,7 +435,7 @@ En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local n
 
 ### Antes de escribir código
 1. [ ] Verificar por proveedor que entrega cierre crudo: EODHD `close`, Massive con `adjusted=false`, AlphaVantage `4. close`, TwelveData (parámetro de ajuste sin confirmar).
-2. [ ] Confirmar la profundidad de historia del plan real de cada proveedor.
+2. [ ] Confirmar la profundidad de historia del plan real de cada proveedor. Desde la revisión 3 ya no es crítico: si un plan no llega, la cobertura empieza en la primera barra real y el tramo se vuelve a pedir.
 3. [ ] Medir en un activo con dividendos (KO) la diferencia entre `adjusted_close` y `close`, y decidir si la corrección de [[ADR-0011]] se despliega junto con este cambio.
 
 ### Fase 1 — STOCK/ETF/INDEX diario
@@ -409,7 +445,7 @@ En DataBursatil un valor del SIC lleva asterisco (`NVDA*`) y una emisora local n
 7. [ ] `fetchDailyCloses` en la interfaz y en los cuatro adapters.
 8. [ ] `DailyPriceHistoryStore`: reglas D3 a D7.
 9. [ ] `CachedMarketPriceHistoryAdapter`: usar el almacén para series diarias; punto de hoy desde la cotización en vivo (D8).
-10. [ ] `PriceHistoryPrewarmOnTransactionListener` (D11): inicio = primera operación del símbolo; fallo contenido; apagado en el perfil `test`. Unit: una ráfaga de eventos del mismo símbolo descarga una sola vez.
+10. [x] `PriceHistoryPrewarmOnTransactionListener` (D11): inicio = fecha de la operación registrada; fallo contenido; apagado en el perfil `test`. Unit: una ráfaga de eventos del mismo símbolo descarga una sola vez. Hecho el 2026-11-28 (ver "Precarga al registrar una compra" en la revisión 3).
 11. [ ] Unit del almacén: sin cobertura; extensión hacia atrás; extensión hacia adelante; petición dentro de la cobertura; petición posterior con relleno intermedio (escenario Raúl/Juan/Mau/Teo); fin de semana sin llamadas; sesión abierta sin llamadas; cierre aún no publicado (la cola no avanza y se reintenta); un mes sin consultas (una sola llamada); fallo de proveedor sin cambio de cobertura; límite de profundidad; split posterior a la vela.
 12. [ ] IT con Postgres (`InfraIntegrationTest`): escritura concurrente del mismo activo, transacción atómica.
 13. [ ] `*CredentialsIT` de cada proveedor: contrato del cierre crudo; ejecutar `mvn test -Dtest=*CredentialsIT`.

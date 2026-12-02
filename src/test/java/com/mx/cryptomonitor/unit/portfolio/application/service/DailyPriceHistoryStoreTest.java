@@ -12,8 +12,10 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -57,6 +59,7 @@ class DailyPriceHistoryStoreTest {
   private static final PriceListing BIMBOA = new PriceListing("MX", "BIMBOA", "MXN", "XMEX");
   private static final PriceListing WETO = new PriceListing("US", "WETO", "USD", null);
   private static final LocalDate FRIDAY = LocalDate.of(2026, 11, 20);
+  private static final Clock NOW = Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC);
 
   private final Map<DailyPriceBarId, DailyPriceBarEntity> barTable = new HashMap<>();
   private final Map<DailyPriceCoverageId, DailyPriceCoverageEntity> coverageTable = new HashMap<>();
@@ -110,9 +113,7 @@ class DailyPriceHistoryStoreTest {
     when(splits.splitsFor(anyString())).thenReturn(List.of());
     when(locks.acquireLoadLock(any(), anyString(), anyString(), any())).thenReturn(true);
 
-    DailyPriceStoreWriter writer =
-        new DailyPriceStoreWriter(
-            bars, coverages, Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC));
+    DailyPriceStoreWriter writer = new DailyPriceStoreWriter(bars, coverages, NOW);
     store =
         new DailyPriceHistoryStore(
             bars,
@@ -123,7 +124,10 @@ class DailyPriceHistoryStoreTest {
             splits,
             locks,
             livePrices,
-            fxRates);
+            fxRates,
+            NOW,
+            Duration.ofDays(30),
+            Duration.ofHours(1));
   }
 
   @Test
@@ -210,15 +214,84 @@ class DailyPriceHistoryStoreTest {
   }
 
   @Test
-  void requestBeforeTheCoverageExtendsItBackEvenWithoutData() {
+  void whenNoProviderHasOlderDataTheFloorIsRecordedInsteadOfCoveringTheRequestedStart() {
     givenCoverage(WETO, "2026-08-01", "2026-11-20");
     givenCloses(eodhd);
+    givenCloses(massive);
 
     store.series(WETO, LocalDate.of(2026, 1, 1));
+    store.series(WETO, LocalDate.of(2026, 1, 1));
+
+    verify(eodhd, org.mockito.Mockito.times(1))
+        .fetchDailyCloses("US", "WETO", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 7, 31));
+    verify(massive, org.mockito.Mockito.times(1))
+        .fetchDailyCloses("US", "WETO", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 7, 31));
+    assertThat(coverage(WETO).getCoveredFrom()).isEqualTo(LocalDate.of(2026, 8, 1));
+    assertThat(coverage(WETO).getHistoryFloor()).isEqualTo(LocalDate.of(2026, 8, 1));
+  }
+
+  @Test
+  void aProviderWithLessHistoryLeavesTheOlderYearsToTheNextOne() {
+    // EODHD gratuito da un año; lo anterior lo completa Massive.
+    givenCloses(eodhd, close("2025-11-24", "1.10"), close("2026-11-20", "0.16"));
+    givenCloses(massive, close("2024-11-22", "2.50"), close("2025-11-21", "1.12"));
+
+    store.series(WETO, LocalDate.of(2024, 11, 22));
+
+    verify(massive).fetchDailyCloses("US", "WETO", LocalDate.of(2024, 11, 22), LocalDate.of(2025, 11, 23));
+    assertThat(barTable.values())
+        .extracting(DailyPriceBarEntity::getProvider)
+        .containsExactlyInAnyOrder("EODHD", "EODHD", "MASSIVE", "MASSIVE");
+    assertThat(coverage(WETO).getCoveredFrom()).isEqualTo(LocalDate.of(2024, 11, 22));
+    assertThat(coverage(WETO).getHistoryFloor()).isNull();
+  }
+
+  @Test
+  void whenEveryProviderStopsShortTheCoverageStartsAtTheFirstRealBar() {
+    givenCloses(eodhd, close("2025-11-24", "1.10"), close("2026-11-20", "0.16"));
+    givenCloses(massive);
+
+    store.series(WETO, LocalDate.of(2020, 1, 2));
+
+    assertThat(coverage(WETO).getCoveredFrom()).isEqualTo(LocalDate.of(2025, 11, 24));
+    assertThat(coverage(WETO).getHistoryFloor()).isEqualTo(LocalDate.of(2025, 11, 24));
+    assertThat(coverage(WETO).getHeadCheckedAt()).isEqualTo(OffsetDateTime.now(NOW));
+  }
+
+  @Test
+  void aFailedProviderLeavesTheStartPendingAndItIsRetriedAfterAnHour() {
+    givenCloses(eodhd, close("2025-11-24", "1.10"), close("2026-11-20", "0.16"));
+    when(massive.fetchDailyCloses(anyString(), anyString(), any(), any()))
+        .thenThrow(new MarketDataRateLimitException("cuota"));
+
+    store.series(WETO, LocalDate.of(2020, 1, 2));
+    store.series(WETO, LocalDate.of(2020, 1, 2));
+
+    assertThat(coverage(WETO).getCoveredFrom()).isEqualTo(LocalDate.of(2025, 11, 24));
+    assertThat(coverage(WETO).getHistoryFloor()).isNull();
+    verify(massive, org.mockito.Mockito.times(1))
+        .fetchDailyCloses(anyString(), anyString(), any(), any());
+
+    coverage(WETO).setHeadCheckedAt(OffsetDateTime.now(NOW).minusHours(2));
+    store.series(WETO, LocalDate.of(2020, 1, 2));
 
     verify(eodhd)
-        .fetchDailyCloses("US", "WETO", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 7, 31));
-    assertThat(coverage(WETO).getCoveredFrom()).isEqualTo(LocalDate.of(2026, 1, 1));
+        .fetchDailyCloses("US", "WETO", LocalDate.of(2020, 1, 2), LocalDate.of(2025, 11, 23));
+  }
+
+  @Test
+  void aKnownFloorIsCheckedAgainAfterThirtyDays() {
+    givenCoverage(WETO, "2025-11-24", "2026-11-20");
+    coverage(WETO).setHistoryFloor(LocalDate.of(2025, 11, 24));
+    coverage(WETO).setHeadCheckedAt(OffsetDateTime.now(NOW).minusDays(10));
+
+    store.series(WETO, LocalDate.of(2020, 1, 2));
+    verify(eodhd, never()).fetchDailyCloses(anyString(), anyString(), any(), any());
+
+    coverage(WETO).setHeadCheckedAt(OffsetDateTime.now(NOW).minusDays(31));
+    store.series(WETO, LocalDate.of(2020, 1, 2));
+    verify(eodhd)
+        .fetchDailyCloses("US", "WETO", LocalDate.of(2020, 1, 2), LocalDate.of(2025, 11, 23));
   }
 
   @Test
@@ -285,6 +358,29 @@ class DailyPriceHistoryStoreTest {
     when(locks.acquireLoadLock(any(), anyString(), anyString(), any())).thenReturn(false);
 
     assertThat(store.series(BIMBOA, LocalDate.of(2026, 11, 16))).isEmpty();
+    verify(databursatil, never()).fetchDailyCloses(anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void aBurstOfPurchasePrewarmsDownloadsOnceWithoutAskingForTodaysPrice() {
+    // D11: una importación masiva publica un evento por operación del mismo símbolo.
+    givenCloses(databursatil, close("2026-11-02", "70.10"), close("2026-11-20", "71.78"));
+
+    store.prewarm(BIMBOA, LocalDate.of(2026, 11, 2));
+    store.prewarm(BIMBOA, LocalDate.of(2026, 11, 2));
+    store.prewarm(BIMBOA, LocalDate.of(2026, 11, 10));
+
+    verify(databursatil, org.mockito.Mockito.times(1))
+        .fetchDailyCloses(anyString(), anyString(), any(), any());
+    assertThat(coverage(BIMBOA).getCoveredFrom()).isEqualTo(LocalDate.of(2026, 11, 2));
+    assertThat(coverage(BIMBOA).getCoveredTo()).isEqualTo(FRIDAY);
+    org.mockito.Mockito.verifyNoInteractions(livePrices);
+  }
+
+  @Test
+  void aPurchaseFromTodayHasNothingToPrewarmYet() {
+    store.prewarm(BIMBOA, LocalDate.of(2026, 11, 23));
+
     verify(databursatil, never()).fetchDailyCloses(anyString(), anyString(), any(), any());
   }
 

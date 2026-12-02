@@ -616,13 +616,13 @@ public class PortfolioService
     BigDecimal quantity = applySplitToQuantity(snapshot.quantity(), splitFactor);
     BigDecimal rawTotal = normalizeAmount(snapshot.totalValue());
     BigDecimal rawPrice = normalizeAmount(snapshot.pricePerUnit());
-    BigDecimal rawFee = normalizeAmount(snapshot.fee());
     BigDecimal convertedTotal = conversion.convert(rawTotal, snapshot);
     BigDecimal convertedPrice = conversion.convert(rawPrice, snapshot);
-    BigDecimal convertedFee = conversion.convert(rawFee, snapshot);
-    boolean converted = convertedTotal != null && convertedPrice != null && convertedFee != null;
+    BigDecimal rawCash = normalizeAmount(snapshot.settledCash());
+    BigDecimal convertedCash = conversion.convert(rawCash, snapshot);
+    boolean converted = convertedTotal != null && convertedPrice != null && convertedCash != null;
     BigDecimal totalValue = convertedTotal != null ? convertedTotal : rawTotal;
-    BigDecimal fee = convertedFee != null ? convertedFee : rawFee;
+    BigDecimal settledCash = convertedCash != null ? convertedCash : rawCash;
     BigDecimal unitPrice =
         applySplitToPrice(convertedPrice != null ? convertedPrice : rawPrice, splitFactor);
     PortfolioTransactionCommand command =
@@ -636,9 +636,10 @@ public class PortfolioService
             unitPrice);
 
     if ("BUY".equalsIgnoreCase(snapshot.transactionType())) {
-      // La comisión es parte de lo pagado (ADR-0032 D3): MELIN costó 31,562.38 + 91.52 MXN.
+      // La comisión es parte de lo pagado (ADR-0032 D3): MELIN costó 31,562.38 + 91.52 MXN. Lo
+      // pagado es el efectivo de la operación, el neto del comprobante si lo hay (ADR-0045 D2).
       BigDecimal newQuantity = entry.getTotalQuantity().add(quantity);
-      BigDecimal newInvested = entry.getTotalInvested().add(totalValue).add(fee);
+      BigDecimal newInvested = entry.getTotalInvested().add(settledCash);
       entry.setTotalQuantity(newQuantity);
       entry.setTotalInvested(newInvested);
       entry.setAveragePricePerUnit(
@@ -927,16 +928,15 @@ public class PortfolioService
     BigDecimal rawUnitPrice =
         applySplitToPrice(normalizeAmount(snapshot.pricePerUnit()), splitFactor);
     BigDecimal unitPrice = toBase(rawUnitPrice, snapshot, base);
-    BigDecimal fee = toBase(snapshot.fee(), snapshot, base);
-    BigDecimal grossAmount =
-        toBase(resolveGrossAmount(snapshot, quantity, rawUnitPrice), snapshot, base);
+    // ADR-0045 D2: costo y lo recibido salen del efectivo de la operación, no de precio y comisión.
+    BigDecimal settledCash = toBase(normalizeAmount(snapshot.settledCash()), snapshot, base);
     String transactionType = snapshot.transactionType().trim().toUpperCase();
 
     if ("BUY".equals(transactionType)) {
       assetState.holdings = assetState.holdings.add(quantity);
-      assetState.openCostBasis = assetState.openCostBasis.add(grossAmount).add(fee);
+      assetState.openCostBasis = assetState.openCostBasis.add(settledCash);
       assetState.totalBoughtQuantity = assetState.totalBoughtQuantity.add(quantity);
-      assetState.totalBuyCostBasis = assetState.totalBuyCostBasis.add(grossAmount).add(fee);
+      assetState.totalBuyCostBasis = assetState.totalBuyCostBasis.add(settledCash);
       assetState.lastKnownPrice = resolveKnownPrice(unitPrice, assetState.lastKnownPrice);
       return;
     }
@@ -950,8 +950,7 @@ public class PortfolioService
       BigDecimal amountSold = min(quantity, assetState.holdings);
       BigDecimal averageBuyCost =
           calculateAverageBuyCost(assetState.totalBoughtQuantity, assetState.totalBuyCostBasis);
-      BigDecimal realizedProfit =
-          grossAmount.subtract(averageBuyCost.multiply(amountSold)).subtract(fee);
+      BigDecimal realizedProfit = settledCash.subtract(averageBuyCost.multiply(amountSold));
 
       accumulator.realizedProfit = accumulator.realizedProfit.add(realizedProfit);
       assetState.holdings = assetState.holdings.subtract(amountSold);
@@ -971,11 +970,10 @@ public class PortfolioService
     }
 
     if ("DIVIDEND".equals(transactionType)) {
-      // ADR-0014 F4: el income del dividendo entra al Total Return en NETO (bruto - retencion). El
-      // bruto es totalValue (grossAmount); la retencion vive en el snapshot (DividendDetail).
-      BigDecimal tax = toBase(snapshot.taxWithheld(), snapshot, base);
+      // ADR-0014 F4: el income del dividendo entra al Total Return en NETO (bruto - retencion).
+      // ADR-0045 F3: ese neto ya viene resuelto por el ledger (neto del comprobante si lo hay).
       accumulator.dividendIncome =
-          accumulator.dividendIncome.add(grossAmount.subtract(tax).max(BigDecimal.ZERO));
+          accumulator.dividendIncome.add(settledCash.max(BigDecimal.ZERO));
       return;
     }
 
@@ -1298,15 +1296,6 @@ public class PortfolioService
     }
 
     series.add(point);
-  }
-
-  private BigDecimal resolveGrossAmount(
-      PortfolioTransactionSnapshot snapshot, BigDecimal quantity, BigDecimal unitPrice) {
-    BigDecimal totalValue = normalizeAmount(snapshot.totalValue());
-    if (totalValue.compareTo(BigDecimal.ZERO) > 0) {
-      return totalValue;
-    }
-    return quantity.multiply(unitPrice);
   }
 
   private BigDecimal calculateAverageBuyCost(BigDecimal holdings, BigDecimal openCostBasis) {
