@@ -16,6 +16,7 @@ import com.mx.cryptomonitor.portfolio.domain.exception.UnknownAssetSymbolExcepti
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioAssetHistoryController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioChartController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioController;
+import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioDailySummaryController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioMarkersController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioTotalHistoryController;
 import com.mx.cryptomonitor.shared.infrastructure.problem.ApiProblemDetailsFactory;
@@ -28,7 +29,8 @@ import jakarta.servlet.http.HttpServletRequest;
       PortfolioChartController.class,
       PortfolioAssetHistoryController.class,
       PortfolioMarkersController.class,
-      PortfolioTotalHistoryController.class
+      PortfolioTotalHistoryController.class,
+      PortfolioDailySummaryController.class
     })
 public class PortfolioExceptionHandler {
 

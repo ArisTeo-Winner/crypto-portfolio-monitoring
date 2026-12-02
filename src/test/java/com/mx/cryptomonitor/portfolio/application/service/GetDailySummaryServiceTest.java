@@ -1,9 +1,12 @@
 package com.mx.cryptomonitor.portfolio.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -35,6 +38,7 @@ import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPor
 import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver.PriceSource;
 import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver.QuotedPrice;
 import com.mx.cryptomonitor.portfolio.application.service.MoneyPresentationConverter.PresentationContext;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioInvalidRequestException;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
@@ -84,6 +88,34 @@ class GetDailySummaryServiceTest {
     when(sessions.lastCompletedSession("US")).thenReturn(Optional.of(FRIDAY));
     when(sessions.previousSession("US", FRIDAY)).thenReturn(Optional.of(WEDNESDAY));
     base(PresentationCurrency.USD, BigDecimal.ONE);
+  }
+
+  @Test
+  void aDayMoreThanAYearBackIsRejectedBeforeAnyProviderBackfill() {
+    // Sin el tope, ?date=1900-01-01 haría que el almacén pidiera décadas de cierres para leer dos.
+    assertThatThrownBy(
+            () ->
+                service.getDailySummary(
+                    USER, LocalDate.of(1900, 1, 1), PresentationCurrency.USD))
+        .isInstanceOf(PortfolioInvalidRequestException.class);
+    assertThatThrownBy(
+            () ->
+                service.getDailySummary(
+                    USER, LocalDate.of(2025, 11, 28), PresentationCurrency.USD))
+        .isInstanceOf(PortfolioInvalidRequestException.class);
+    verifyNoInteractions(history, store);
+  }
+
+  @Test
+  void aDayWithinTheLastYearIsAccepted() {
+    when(history.getTransactionsByUser(USER)).thenReturn(List.of());
+
+    // 2025-11-29 es justo un año antes del domingo 2026-11-29: todavía se admite.
+    assertThatCode(
+            () ->
+                service.getDailySummary(
+                    USER, LocalDate.of(2025, 11, 29), PresentationCurrency.USD))
+        .doesNotThrowAnyException();
   }
 
   @Test

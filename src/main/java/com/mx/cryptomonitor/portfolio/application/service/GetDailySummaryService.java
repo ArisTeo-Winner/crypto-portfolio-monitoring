@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -45,6 +46,7 @@ import com.mx.cryptomonitor.portfolio.domain.engine.DailySummaryCalculator.Posit
 import com.mx.cryptomonitor.portfolio.domain.engine.DailySummaryCalculator.PositionResult;
 import com.mx.cryptomonitor.portfolio.domain.engine.DailySummaryCalculator.Trade;
 import com.mx.cryptomonitor.portfolio.domain.engine.DailySummaryCalculator.TradeKind;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioInvalidRequestException;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
@@ -80,6 +82,8 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
   private static final int FACTOR_SCALE = 12;
   // FIX hacia atrás suficiente para un "ayer" tras un puente largo.
   private static final int FX_LOOKBACK_DAYS = 20;
+  // Hasta dónde atrás se puede pedir un día: acota lo que el almacén va a buscar a los proveedores.
+  private static final Period MAX_LOOKBACK = Period.ofYears(1);
 
   private final TransactionHistoryPort transactionHistoryPort;
   private final DailyPriceHistoryStore dailyPriceStore;
@@ -159,6 +163,11 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
     PresentationContext ctx = presentationConverter.resolve(displayCurrency);
     String base = ctx.currency().name();
     LocalDate todayUtc = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    // Un día viejo haría que el almacén pidiera a los proveedores años de cierres para leer dos.
+    if (date != null && date.isBefore(todayUtc.minus(MAX_LOOKBACK))) {
+      throw new PortfolioInvalidRequestException(
+          "El resumen del día admite fechas de hasta un año atrás");
+    }
     // Un día de hoy o futuro es "ahora": precio en vivo donde haya mercado abierto.
     boolean now = date == null || !date.isBefore(todayUtc);
     LocalDate anchor = now ? todayUtc : date;
