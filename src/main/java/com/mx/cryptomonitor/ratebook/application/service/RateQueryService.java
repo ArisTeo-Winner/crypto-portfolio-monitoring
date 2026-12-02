@@ -11,7 +11,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -38,6 +37,9 @@ import com.mx.cryptomonitor.ratebook.domain.repository.RatebookPublicationReposi
 public class RateQueryService implements RateQueryPort {
 
   private static final int MAX_SNAPSHOTS_IN_MEMORY = 128;
+  // El ámbito llega del usuario (fee-quote): sin tope, cada nombre de broker distinto dejaría una
+  // entrada para siempre.
+  private static final int MAX_POINTERS_IN_MEMORY = 256;
   private static final String ANY = "ANY";
 
   private final RatebookPublicationRepository publications;
@@ -54,7 +56,14 @@ public class RateQueryService implements RateQueryPort {
               return size() > MAX_SNAPSHOTS_IN_MEMORY;
             }
           });
-  private final Map<String, LocalPointer> pointers = new ConcurrentHashMap<>();
+  private final Map<String, LocalPointer> pointers =
+      Collections.synchronizedMap(
+          new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, LocalPointer> eldest) {
+              return size() > MAX_POINTERS_IN_MEMORY;
+            }
+          });
 
   public RateQueryService(
       RatebookPublicationRepository publications,
