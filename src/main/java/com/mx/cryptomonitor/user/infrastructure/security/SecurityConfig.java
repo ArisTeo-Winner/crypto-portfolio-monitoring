@@ -103,6 +103,11 @@ public class SecurityConfig {
               authorizeRequests
                   .requestMatchers(HttpMethod.GET, "/api/v1/crypto/{symbol}/price")
                   .permitAll();
+              // ADR-0049 D6: terminología pública, sin datos del usuario; la consume el BFF.
+              authorizeRequests
+                  .requestMatchers(
+                      HttpMethod.GET, "/api/v1/terminology", "/api/v1/terminology/concepts/*")
+                  .permitAll();
               authorizeRequests
                   .requestMatchers(
                       "/api/v1/auth/login",

@@ -1,0 +1,142 @@
+{
+  "artifact": "terminology-concepts",
+  "bundleVersion": "1.1.0",
+  "namespaces": [
+    {
+      "namespace": "corporateAction",
+      "owner": "marketdata"
+    },
+    {
+      "namespace": "costBasis",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "cryptoWallet",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "fixedIncome",
+      "owner": "asset"
+    },
+    {
+      "namespace": "income",
+      "owner": "transaction"
+    },
+    {
+      "namespace": "invested",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "method",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "pnl",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "portfolio",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "return",
+      "owner": "portfolio"
+    },
+    {
+      "namespace": "shares",
+      "owner": "asset"
+    }
+  ],
+  "concepts": [
+    {
+      "id": "fin.corporateAction.split",
+      "namespace": "corporateAction",
+      "status": "draft",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.costBasis.open",
+      "namespace": "costBasis",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.cryptoWallet",
+      "namespace": "cryptoWallet",
+      "status": "draft",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.fixedIncome.government",
+      "namespace": "fixedIncome",
+      "status": "draft",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.income.dividendsNet",
+      "namespace": "income",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.income.stakingReward",
+      "namespace": "income",
+      "status": "draft",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.invested.cumulative",
+      "namespace": "invested",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.method.averageCost",
+      "namespace": "method",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.method.fifo",
+      "namespace": "method",
+      "status": "draft",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.pnl.allTime",
+      "namespace": "pnl",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.pnl.realized",
+      "namespace": "pnl",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.pnl.unrealized",
+      "namespace": "pnl",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.portfolio",
+      "namespace": "portfolio",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.return.total",
+      "namespace": "return",
+      "status": "approved",
+      "replacedBy": null
+    },
+    {
+      "id": "fin.shares",
+      "namespace": "shares",
+      "status": "draft",
+      "replacedBy": null
+    }
+  ]
+}

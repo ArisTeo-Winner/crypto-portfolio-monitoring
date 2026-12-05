@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.cryptomonitor.com/contracts/terminology/terminology-bundle.v1.schema.json",
+  "title": "TerminologyBundle",
+  "description": "Respuesta 200 de GET /api/v1/terminology (FDR-01, ADR-0049 D4). Los campos requeridos siempre van presentes, con null explícito. Un campo nuevo es un cambio aditivo (minor, additionalProperties lo tolera); quitar un campo o cambiar su tipo es un cambio major y se publica en /api/v2, nunca en /api/v1.",
+  "type": "object",
+  "required": ["version", "context", "terms"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$",
+      "description": "Semver del paquete; bajo /api/v1 el major siempre es 1. Minor = conceptos o campos nuevos, patch = cambios de etiqueta o definición."
+    },
+    "context": {
+      "type": "object",
+      "description": "Eco del contexto pedido, ya validado.",
+      "required": ["locale", "region", "domain", "assetClass", "level"],
+      "additionalProperties": true,
+      "properties": {
+        "locale": { "enum": ["es", "en"] },
+        "region": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+        "domain": { "enum": ["portfolio", "transactions", "reporting"] },
+        "assetClass": { "enum": ["crypto", "equity", "etf", "fixedIncome", null] },
+        "level": {
+          "enum": ["default"],
+          "description": "En v1 solo \"default\"; es el eco de lo pedido, así que un BFF de v1 nunca recibe otro valor."
+        }
+      }
+    },
+    "terms": {
+      "type": "object",
+      "description": "Conceptos servibles (approved o deprecated) resueltos para el contexto, ordenados por ID. Puede venir vacío.",
+      "propertyNames": { "pattern": "^fin(\\.[a-z][A-Za-z]*)+$" },
+      "additionalProperties": { "$ref": "#/$defs/Term" }
+    }
+  },
+  "$defs": {
+    "Term": {
+      "type": "object",
+      "required": ["label", "short", "definition", "conceptVersion", "status", "replacedBy", "resolvedFrom"],
+      "additionalProperties": true,
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "pattern": "^[^<>]*$" },
+        "short": { "type": ["string", "null"], "pattern": "^[^<>]*$" },
+        "definition": { "type": "string", "minLength": 1, "pattern": "^[^<>]*$" },
+        "conceptVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "status": {
+          "enum": ["approved", "deprecated"],
+          "description": "Solo se sirven conceptos approved o deprecated; draft y retired nunca aparecen."
+        },
+        "replacedBy": {
+          "type": ["string", "null"],
+          "pattern": "^fin(\\.[a-z][A-Za-z]*)+$",
+          "description": "Concepto al que migrar si el término es deprecated; null si no hay reemplazo."
+        },
+        "resolvedFrom": { "$ref": "#/$defs/ResolvedFrom" }
+      }
+    },
+    "ResolvedFrom": {
+      "type": "object",
+      "description": "Ejes de la variante usada. Si difiere del contexto pedido, el término vino de una variante menos específica o del idioma de respaldo (en).",
+      "required": ["locale", "region", "assetClass", "level"],
+      "additionalProperties": true,
+      "properties": {
+        "locale": { "enum": ["es", "en"] },
+        "region": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+        "assetClass": { "enum": ["crypto", "equity", "etf", "fixedIncome", null] },
+        "level": {
+          "enum": ["beginner", "intermediate", "advanced", "professional", null],
+          "description": "Nivel de la variante usada; en v1 siempre null."
+        }
+      }
+    }
+  }
+}

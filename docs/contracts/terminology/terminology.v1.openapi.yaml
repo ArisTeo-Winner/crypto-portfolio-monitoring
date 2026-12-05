@@ -1,0 +1,449 @@
+openapi: 3.1.0
+info:
+  title: Terminology Service API
+  version: 1.1.0
+  summary: Términos financieros por contexto (idioma, región, dominio, tipo de activo).
+  description: |
+    Contrato del servicio de terminología financiera (ADR-0049; FDRS v0.1 del frontend, FDR-01/02/03/06).
+
+    - **Público y sin datos del usuario.** Lo consume el BFF de Next.js, nunca el navegador.
+    - **Sin frases de UI.** El servicio entrega conceptos `fin.*`; las frases viven en los catálogos
+      del frontend y reciben los términos como variables ICU.
+    - **Versionado semver del paquete:** minor = conceptos nuevos o campos nuevos (aditivo),
+      patch = cambios de etiqueta o definición. Quitar un campo o cambiar su tipo o su significado es
+      major, y un major **cambia la ruta**: la forma 2.x se publica en `/api/v2/terminology` y
+      `/api/v1` sigue sirviendo la forma 1.x mientras dure la ventana de retiro. Bajo `/api/v1` el
+      campo `version` siempre tiene major 1; el cliente puede tratar cualquier otro major como error
+      de contrato y seguir con su última copia buena.
+    - **Términos obsoletos:** el paquete sirve conceptos `approved` y `deprecated`. Cada término trae
+      `status` y `replacedBy` para que el BFF siga mostrando el obsoleto y registre a qué migrar.
+    - **Caché:** ETag fuerte + `If-None-Match` → 304. Dos respuestas de la misma versión y contexto
+      son idénticas byte a byte.
+    - **Errores:** RFC 9457 (`application/problem+json`) con los miembros `errorCode` y `traceId`.
+      `detail` es un texto fijo por `errorCode`: nunca lleva SQL, nombres de clases ni stack. Un 400
+      sin cuerpo JSON puede venir del contenedor HTTP (p. ej. una ruta con `%2F`); el cliente lo trata
+      como error de petición.
+    - **Texto plano:** `label`, `short`, `definition`, `term` y `computation.method` nunca llevan HTML
+      ni Markdown; la base rechaza `<` y `>` (CHECK) y el patrón `^[^<>]*$` lo fija aquí. El cliente
+      los muestra como texto, nunca como HTML.
+    - **Sin identidad:** la respuesta no depende de quién pide; no hay `Vary` por `Authorization` ni
+      cookie (solo las de CORS). El BFF no reenvía el JWT del usuario. Si el servicio deja de ser
+      público, el BFF usará la credencial firmada de servicio a servicio del ADR-0038, nunca una lista
+      de IPs ni una llave estática.
+    - **Artefactos hermanos:** `terminology-concepts.v1.json` (espacios con su dueño e IDs con su
+      `status`, para generar el tipo `ConceptId`) y `SHA256SUMS` (sumas de los tres artefactos, sobre
+      bytes con fin de línea LF). `info.version` es el `contractVersion`.
+
+    Este archivo es la fuente revisable del contrato. `TerminologyOpenApiContractTest` comprueba que
+    el código (rutas, parámetros, enums) no se desvíe de él.
+servers:
+  - url: http://localhost:8080
+    description: Desarrollo local
+tags:
+  - name: Terminology
+    description: Términos financieros gobernados (Terminology Service)
+paths:
+  /api/v1/terminology:
+    get:
+      tags: [Terminology]
+      operationId: getTerminologyBundle
+      summary: Paquete de términos resueltos para un contexto
+      description: |
+        Devuelve todos los conceptos servibles (`approved` o `deprecated`), resueltos para el contexto
+        y ordenados por ID. Los conceptos en `draft` no aparecen. `terms` puede venir vacío.
+
+        Resolución por especificidad: nivel > assetClass > dominio > región > variante base del
+        idioma; si no hay variante en el idioma pedido, cae a `en` y `resolvedFrom` lo indica.
+        Nunca devuelve el ID como `label`.
+
+        Validación estricta: un parámetro desconocido, repetido o con valor inválido responde 400,
+        nunca un paquete vacío. Un valor vacío en un parámetro opcional equivale a omitirlo.
+      security: []
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          description: Idioma (BCP-47 de idioma, sin región). La región va en `region`, nunca `es-MX`.
+          schema:
+            type: string
+            enum: [es, en]
+        - name: domain
+          in: query
+          required: true
+          description: Dominio funcional de la pantalla.
+          schema:
+            type: string
+            enum: [portfolio, transactions, reporting]
+        - name: region
+          in: query
+          required: false
+          description: País ISO-3166 alfa-2 **en mayúsculas** (una sola URL de caché por contexto). El BFF manda siempre `MX` (ADR-0049 D6); sin región no aplican las reglas ni las variantes de es-MX.
+          schema:
+            type: string
+            pattern: '^[A-Z]{2}$'
+          example: MX
+        - name: assetClass
+          in: query
+          required: false
+          description: Tipo de activo; sin él solo aplican variantes generales.
+          schema:
+            type: string
+            enum: [crypto, equity, etf, fixedIncome]
+        - name: level
+          in: query
+          required: false
+          description: Nivel del inversor. En v1 solo `default` (FDR-07 lo abrirá en P1).
+          schema:
+            type: string
+            enum: [default]
+            default: default
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Paquete de términos del contexto.
+          headers:
+            ETag:
+              $ref: '#/components/headers/BundleETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminologyBundle'
+              examples:
+                esMxPortfolio:
+                  summary: Español, México, portafolio
+                  value:
+                    version: 1.1.0
+                    context: { locale: es, region: MX, domain: portfolio, assetClass: null, level: default }
+                    terms:
+                      fin.costBasis.open:
+                        label: Costo de posiciones abiertas
+                        short: Costo abierto
+                        definition: Lo que pagaste por las unidades que todavía tienes, calculado con costo promedio ponderado y comisiones incluidas.
+                        conceptVersion: 1.0.0
+                        status: approved
+                        replacedBy: null
+                        resolvedFrom: { locale: es, region: null, assetClass: null, level: null }
+                      fin.pnl.unrealized:
+                        label: Ganancia no realizada
+                        short: No realizada
+                        definition: Diferencia entre el valor actual de lo que tienes y lo que pagaste por ello. Puede ser negativa.
+                        conceptVersion: 1.0.0
+                        status: approved
+                        replacedBy: null
+                        resolvedFrom: { locale: es, region: null, assetClass: null, level: null }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          description: Contexto inválido (`TERMINOLOGY_INVALID_CONTEXT`). `errors` lista cada problema.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              example:
+                type: https://api.cryptomonitor.com/problems/validation-error
+                title: Contexto de terminología inválido
+                status: 400
+                detail: El contexto de terminología no es válido.
+                instance: /api/v1/terminology
+                timestamp: '2026-12-03T18:00:00Z'
+                errorCode: TERMINOLOGY_INVALID_CONTEXT
+                traceId: 5f1c2a7e-1b6d-4c1f-9a43-2f0b9d1e7c55
+                errors:
+                  - 'Parámetro no permitido: lang'
+                  - locale debe ser es o en
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/terminology/concepts/{conceptId}:
+    get:
+      tags: [Terminology]
+      operationId: getTerminologyConcept
+      summary: Concepto completo por ID
+      description: |
+        Para herramientas internas, pruebas de contrato y el glosario de Tolgee; las pantallas usan el
+        paquete. Incluye conceptos en `draft` con su `status`, todas las variantes, el cálculo, los
+        conceptos con los que no debe confundirse y los términos prohibidos que le aplican.
+      security: []
+      parameters:
+        - name: conceptId
+          in: path
+          required: true
+          description: ID estable del concepto. Un ID fuera de la convención o de más de 100 caracteres responde 400 (`TERMINOLOGY_INVALID_CONCEPT_ID`) sin consultar el catálogo.
+          schema:
+            type: string
+            pattern: '^fin(\.[a-z][A-Za-z]*)+$'
+            maxLength: 100
+          example: fin.pnl.unrealized
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Concepto completo.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ConceptETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConceptDetail'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          description: ID fuera de la convención `fin.*` (`TERMINOLOGY_INVALID_CONCEPT_ID`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: El concepto no existe (`TERMINOLOGY_CONCEPT_NOT_FOUND`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '410':
+          description: El concepto fue retirado (`TERMINOLOGY_CONCEPT_RETIRED`); `replacedBy` dice cuál usar.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    required: [replacedBy]
+                    properties:
+                      replacedBy:
+                        type: string
+                        pattern: '^fin(\.[a-z][A-Za-z]*)+$'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: ETag de una respuesta previa; si sigue vigente, la respuesta es 304 sin cuerpo.
+      schema:
+        type: string
+  headers:
+    BundleETag:
+      description: 'ETag fuerte `"tv-{version}-{hash}"`: el hash (16 hex) cambia aunque no cambie la versión.'
+      schema:
+        type: string
+        pattern: '^"tv-\d+\.\d+\.\d+-[0-9a-f]{16}"$'
+    ConceptETag:
+      description: 'ETag fuerte `"tc-{conceptVersion}-{hash}"`.'
+      schema:
+        type: string
+        pattern: '^"tc-\d+\.\d+\.\d+-[0-9a-f]{16}"$'
+    CacheControl:
+      description: Siempre `max-age=300, public, stale-while-revalidate=86400` (el orden puede variar).
+      schema:
+        type: string
+    RetryAfter:
+      description: Segundos que hay que esperar antes de reintentar.
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    NotModified:
+      description: El ETag de `If-None-Match` sigue vigente; sin cuerpo.
+      headers:
+        ETag:
+          schema:
+            type: string
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+    RateLimited:
+      description: Demasiadas peticiones de la misma IP (`TERMINOLOGY_RATE_LIMIT_EXCEEDED`). Límite por defecto 600/min por IP; como el BFF sale por una sola IP, en la práctica es global para la app. El BFF debe cachear con ETag y agrupar las peticiones simultáneas a la misma URL.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    InternalError:
+      description: Falla inesperada (`TERMINOLOGY_INTERNAL_ERROR`). Texto genérico; el detalle solo queda en el log del servidor.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unavailable:
+      description: |
+        La base no responde (`TERMINOLOGY_UNAVAILABLE`). Nunca se responde 200 con un paquete parcial;
+        el BFF sigue con su última versión en caché.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+  schemas:
+    # Misma forma que terminology-bundle.v1.schema.json (fuente para Zod en el BFF);
+    # TerminologyOpenApiContractTest comprueba que los requeridos coinciden.
+    TerminologyBundle:
+      type: object
+      required: [version, context, terms]
+      additionalProperties: true
+      properties:
+        version:
+          type: string
+          pattern: '^1\.\d+\.\d+$'
+          description: Semver del paquete; bajo /api/v1 el major siempre es 1.
+        context:
+          $ref: '#/components/schemas/TerminologyContext'
+        terms:
+          type: object
+          description: Conceptos servibles resueltos, ordenados por ID. Puede venir vacío.
+          propertyNames:
+            pattern: '^fin(\.[a-z][A-Za-z]*)+$'
+          additionalProperties:
+            $ref: '#/components/schemas/Term'
+    TerminologyContext:
+      type: object
+      description: Eco del contexto pedido, ya validado.
+      required: [locale, region, domain, assetClass, level]
+      additionalProperties: true
+      properties:
+        locale: { type: string, enum: [es, en] }
+        region: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        domain: { type: string, enum: [portfolio, transactions, reporting] }
+        assetClass: { type: [string, 'null'], enum: [crypto, equity, etf, fixedIncome, null] }
+        level:
+          type: string
+          enum: [default]
+          description: En v1 solo `default`; es el eco de lo pedido, así que un BFF de v1 nunca recibe otro valor.
+    Term:
+      type: object
+      required: [label, short, definition, conceptVersion, status, replacedBy, resolvedFrom]
+      additionalProperties: true
+      properties:
+        label: { type: string, minLength: 1, pattern: '^[^<>]*$' }
+        short: { type: [string, 'null'], pattern: '^[^<>]*$' }
+        definition: { type: string, minLength: 1, pattern: '^[^<>]*$' }
+        conceptVersion:
+          type: string
+          pattern: '^\d+\.\d+\.\d+$'
+        status:
+          type: string
+          enum: [approved, deprecated]
+          description: Solo se sirven conceptos approved o deprecated; draft y retired nunca aparecen.
+        replacedBy:
+          type: [string, 'null']
+          pattern: '^fin(\.[a-z][A-Za-z]*)+$'
+          description: Concepto al que migrar si el término es deprecated; null si no hay reemplazo.
+        resolvedFrom:
+          $ref: '#/components/schemas/ResolvedFrom'
+    ResolvedFrom:
+      type: object
+      description: Ejes de la variante usada; si difiere del contexto, vino de una variante menos específica o de `en`.
+      required: [locale, region, assetClass, level]
+      additionalProperties: true
+      properties:
+        locale: { type: string, enum: [es, en] }
+        region: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        assetClass: { type: [string, 'null'], enum: [crypto, equity, etf, fixedIncome, null] }
+        level:
+          type: [string, 'null']
+          enum: [beginner, intermediate, advanced, professional, null]
+          description: Nivel de la variante usada; en v1 siempre null (ninguna variante con nivel aplica a `default`).
+    ProblemDetail:
+      type: object
+      description: RFC 9457 con los miembros de extensión del backend.
+      required: [type, title, status, errorCode, traceId]
+      additionalProperties: true
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: Texto fijo por errorCode; sin datos internos. }
+        instance: { type: string, format: uri-reference }
+        timestamp: { type: string, format: date-time }
+        errorCode:
+          type: string
+          enum:
+            - TERMINOLOGY_INVALID_CONTEXT
+            - TERMINOLOGY_INVALID_CONCEPT_ID
+            - TERMINOLOGY_CONCEPT_NOT_FOUND
+            - TERMINOLOGY_CONCEPT_RETIRED
+            - TERMINOLOGY_RATE_LIMIT_EXCEEDED
+            - TERMINOLOGY_UNAVAILABLE
+            - TERMINOLOGY_INTERNAL_ERROR
+        traceId: { type: string }
+        errors:
+          type: array
+          items: { type: string }
+    ConceptDetail:
+      type: object
+      required: [id, status, conceptVersion, replacedBy, computation, notEquivalentTo, variants, forbiddenTerms]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          pattern: '^fin(\.[a-z][A-Za-z]*)+$'
+        status:
+          type: string
+          enum: [draft, approved, deprecated, retired]
+        conceptVersion:
+          type: string
+          pattern: '^\d+\.\d+\.\d+$'
+        replacedBy:
+          type: [string, 'null']
+        computation:
+          type: object
+          required: [method, sourceFields, inflationAdjusted]
+          properties:
+            method:
+              type: [string, 'null']
+              pattern: '^[^<>]*$'
+              description: Cómo se calcula la cifra; null si el concepto no es una cifra.
+            sourceFields:
+              type: array
+              items: { type: string }
+              description: Campos de las respuestas financieras que nombra, p. ej. `summary.costBasis`.
+            inflationAdjusted:
+              type: [boolean, 'null']
+        notEquivalentTo:
+          type: array
+          items: { type: string }
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConceptVariant'
+        forbiddenTerms:
+          type: array
+          items:
+            $ref: '#/components/schemas/ForbiddenTerm'
+    ConceptVariant:
+      type: object
+      required: [locale, region, assetClass, domain, level, label, short, definition]
+      additionalProperties: true
+      properties:
+        locale: { type: string, enum: [es, en] }
+        region: { type: [string, 'null'] }
+        assetClass: { type: [string, 'null'], enum: [crypto, equity, etf, fixedIncome, null] }
+        domain: { type: [string, 'null'], enum: [portfolio, transactions, reporting, null] }
+        level: { type: [string, 'null'], enum: [beginner, intermediate, advanced, professional, null] }
+        label: { type: string, minLength: 1, pattern: '^[^<>]*$' }
+        short: { type: [string, 'null'], pattern: '^[^<>]*$' }
+        definition: { type: string, minLength: 1, pattern: '^[^<>]*$' }
+    ForbiddenTerm:
+      type: object
+      required: [locale, region, term, scope]
+      additionalProperties: true
+      properties:
+        locale: { type: string, enum: [es, en] }
+        region: { type: [string, 'null'] }
+        term: { type: string, pattern: '^[^<>]*$' }
+        scope:
+          type: string
+          enum: [allText, labelOnly]
+          description: '`labelOnly`: prohibido en etiqueta y forma corta, permitido en la definición.'

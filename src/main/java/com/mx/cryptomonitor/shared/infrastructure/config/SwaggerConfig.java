@@ -48,6 +48,8 @@ public class SwaggerConfig {
           "/api/v1/assets/search",
           "/api/v1/assets/popular",
           "/api/v1/crypto/{symbol}/price",
+          "/api/v1/terminology",
+          "/api/v1/terminology/concepts/{conceptId}",
           "/api/v1/health",
           "/api/v1/tokens/revoke",
           "/api/v1/tokens/refresh",

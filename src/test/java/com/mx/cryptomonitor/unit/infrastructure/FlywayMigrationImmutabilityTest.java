@@ -97,7 +97,11 @@ class FlywayMigrationImmutabilityTest {
           Map.entry("V2026_11_29_01__transaction_settled_amount.sql", 3425743298L),
           Map.entry("V2026_11_29_02__transaction_review_reason.sql", 2539265149L),
           Map.entry("V2026_11_29_03__ratebook.sql", 1782180874L),
-          Map.entry("V2026_11_29_04__transaction_rate_stamp.sql", 1797279582L));
+          Map.entry("V2026_11_29_04__transaction_rate_stamp.sql", 1797279582L),
+          Map.entry("V2026_12_03_01__terminology.sql", 2995778513L),
+          Map.entry("V2026_12_03_02__terminology_approve_in_use.sql", 3197064605L),
+          Map.entry("V2026_12_04_01__terminology_namespace_registry.sql", 2971914632L),
+          Map.entry("V2026_12_04_02__terminology_plain_text.sql", 3551545626L));
 
   @Test
   void no_versioned_migration_file_must_be_modified_after_registration() throws IOException {

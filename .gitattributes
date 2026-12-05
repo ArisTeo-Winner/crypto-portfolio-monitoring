@@ -1,0 +1,2 @@
+# Los contratos se publican con SHA256SUMS sobre bytes LF: Git no debe convertirlos a CRLF.
+docs/contracts/** text eol=lf

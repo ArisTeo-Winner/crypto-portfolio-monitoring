@@ -19,7 +19,7 @@ class FlywayBaselineMigrationIT {
 
   @Container
   static final PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>("postgres:15")
+      new PostgreSQLContainer<>("postgres:16-alpine")
           .withDatabaseName("crypto_portfolio_flyway_test")
           .withUsername("test")
           .withPassword("test");
