@@ -191,7 +191,9 @@ class FixedIncomeAccrualHistoryIT extends InfraIntegrationTest {
 
     double lastValue =
         ((Number) JsonPath.read(body, "$[" + (points.size() - 1) + "].value")).doubleValue();
-    assertThat(lastValue).isBetween(980.01, 999.99);
+    // ADR-0044 F3: en la base del usuario (USD por omisión), como la gráfica total: ~1/3 devengado,
+    // (980 + (1000-980)/3) / 20 ≈ 49.33 USD.
+    assertThat(lastValue).isBetween(49.001, 49.999);
   }
 
   private void seedUsdMxn(LocalDate from, LocalDate to) {

@@ -1,6 +1,6 @@
 # ADR-0044: La gráfica total se calcula en la moneda base del usuario
 
-**Status:** Accepted (opción A, aprobada por el dueño el 2026-11-28: "la operación en MXN no se convierte, la de USD sí, y viceversa"). F1 implementada y F2 cerrada (aviso al frontend, ADR-0010 y ADR-0032 actualizados), sin commit.
+**Status:** Accepted (opción A, aprobada por el dueño el 2026-11-28: "la operación en MXN no se convierte, la de USD sí, y viceversa"). F1 y F2 commiteadas en 5452c42. F3 (gráfica de un activo en la base, aprobada por el dueño el 2026-12-06 a pedido del frontend) implementada, sin commit.
 **Date:** 2026-11-28
 **Deciders:** Aristeo Ortiz (dueño del producto y del backend)
 **Módulo:** `portfolio` (`GetPortfolioTotalHistoryService`, presentación de series), con el FX de `marketdata` (`FxRateHistoryPort`, `FxRatePort`)
@@ -179,3 +179,17 @@ Deja los errores de la tabla del Context. Rechazada.
       - El balance que se calcula en el cliente usa la misma fuente de tipo de cambio que el punto de hoy, así que no hace falta alinearlo.
       - El dueño aprobó el arreglo del frontend el 2026-11-28 y ya se le pidió a esa sesión que lo implemente: la moneda en los queryKey, invalidarlos al cambiar la base y quitar el comentario.
 12. [x] Actualizar [[ADR-0010]] (regla de tasa de la serie) y [[ADR-0032]] (D7 implementado para la gráfica total).
+
+### F3 — Gráfica de un activo en la moneda base (2026-12-06, sin commit)
+Pedido del frontend el 2026-12-06: el detalle de BIMBOA mostraba la gráfica en pesos (≈ 1,131 MXN) y las tarjetas en dólares (≈ 57 USD), porque `/me/portfolio/assets/{symbol}/history` devolvía la serie en la moneda del listado y sin decir cuál. Era el punto "a revisar" de este ADR. Aprobado por el dueño el mismo día.
+
+13. [x] Convertidor compartido `BaseCurrencyFx`, extraído sin cambios de la clase interna `FxToBase` de la gráfica total: FIX de cada día, el anterior en fin de semana o festivo, hoy el tipo de cambio de hoy, y una sola lectura de `usdMxnRatesBetween` por petición. Se agrega `convertOn(monto, moneda, día)` para el precio de una operación.
+14. [x] `GetAssetHoldingsHistoryUseCase.getAssetHoldingsHistory(..., baseCurrency)`. La serie conoce su moneda de origen: almacén de cierres = la del listado, cadena de proveedores = USD (D2), devengo de un bono = MXN si alguna operación fue en pesos. Se convierte a la base solo si hay regla (misma moneda o par USD/MXN). El precio de cada marcador va con el FIX del día de la operación; sin tipo de cambio queda `null`, para no mostrarlo en otra moneda. El resultado declara `currency`. La firma sin base sigue en la moneda del listado.
+15. [x] Contrato, por negociación como el formato legado de `/history` (D7), pero al revés: el formato nuevo es opcional hasta que el frontend migre.
+    - Sin `Accept` especial: el arreglo de siempre `[{time, value}]`, en la moneda del listado.
+    - `Accept: application/vnd.portfolio.v2+json`: `{ meta: { symbol, range, currency, valueKind: "POSITION_VALUE", points, presentation }, series: [{time, value}], markers: [{time, type, quantity, price}] }`. `meta.currency` es la moneda real: la base, o la del listado si no hubo tipo de cambio para convertir.
+    - Respuesta a la pregunta del frontend: la serie es el **valor de la posición** (títulos × cierre), no el precio por título; vale 0 antes de la primera compra.
+    - `/assets/{symbol}/markers` no cambia: los marcadores convertidos vienen dentro del envoltorio.
+16. [x] Pruebas: base USD con un listado de la BMV (FIX de cada día en la serie y en el marcador), base MXN sin conversión, llamada legada en la moneda del listado, envoltorio v2 en `PortfolioControllerIntegrationTest`. `AssetHistoryBaseCurrencyIT` (Postgres y Redis reales, FIX sembrado con dos tasas): BIMBOA con base USD en dólares con el FIX de cada día, con base MXN en pesos exactos, la moneda sigue al perfil al cambiarlo, y el arreglo legado queda en la moneda del listado. `GetPortfolioTotalHistoryServiceTest` sigue igual tras extraer el convertidor.
+17. [ ] El frontend pide el envoltorio v2, etiqueta el eje con `meta.currency` y titula la gráfica "Historial de valor". Después, el envoltorio puede pasar a ser el formato por omisión.
+

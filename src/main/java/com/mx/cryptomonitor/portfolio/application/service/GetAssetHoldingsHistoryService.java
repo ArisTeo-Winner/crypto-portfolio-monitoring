@@ -12,6 +12,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.mx.cryptomonitor.marketdata.application.port.out.FxRateHistoryPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockSplitPort;
 import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHistoryMarkerResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHoldingsHistoryResponse;
@@ -51,8 +52,28 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
   private final Clock clock;
   // ADR-0034: null mientras el almacén esté apagado; la gráfica sigue con la cadena de siempre.
   private final DailyPriceHistoryStore dailyPriceStore;
+  // ADR-0044 F3: null en las pruebas que no convierten; la serie queda en la moneda del listado.
+  private final FxRateHistoryPort fxRateHistoryPort;
+  private final CurrencyConverter currencyConverter;
 
   @Autowired
+  public GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      ObjectProvider<DailyPriceHistoryStore> dailyPriceStore,
+      FxRateHistoryPort fxRateHistoryPort,
+      CurrencyConverter currencyConverter) {
+    this(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        stockSplitPort,
+        Clock.systemUTC(),
+        dailyPriceStore.getIfAvailable(),
+        fxRateHistoryPort,
+        currencyConverter);
+  }
+
   public GetAssetHoldingsHistoryService(
       MarketPriceHistoryPort marketPriceHistoryPort,
       AssetTransactionHistoryPort assetTransactionHistoryPort,
@@ -100,6 +121,24 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
       StockSplitPort stockSplitPort,
       Clock clock,
       DailyPriceHistoryStore dailyPriceStore) {
+    this(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        stockSplitPort,
+        clock,
+        dailyPriceStore,
+        null,
+        null);
+  }
+
+  public GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      Clock clock,
+      DailyPriceHistoryStore dailyPriceStore,
+      FxRateHistoryPort fxRateHistoryPort,
+      CurrencyConverter currencyConverter) {
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.assetTransactionHistoryPort = assetTransactionHistoryPort;
     this.stockSplitPort = stockSplitPort;
@@ -109,25 +148,41 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
     this.fixedIncomeSeriesBuilder = new FixedIncomeSeriesBuilder();
     this.clock = clock;
     this.dailyPriceStore = dailyPriceStore;
+    this.fxRateHistoryPort = fxRateHistoryPort;
+    this.currencyConverter = currencyConverter;
   }
 
+  /**
+   * Con {@code baseCurrency}, la serie y el precio de cada operación van en la base del usuario con
+   * el FIX de cada día; hoy, con el tipo de cambio de hoy (ADR-0044 F3), igual que la gráfica
+   * total. Una serie que ya está en la base no se toca. Sin tipo de cambio disponible, o sin base,
+   * queda en la moneda del listado, y {@code currency} lo dice.
+   */
   @Override
   public AssetHoldingsHistoryResponse getAssetHoldingsHistory(
-      UUID userId, String symbol, String range) {
+      UUID userId, String symbol, String range, String baseCurrency) {
     HoldingsHistoryRange parsedRange = HoldingsHistoryRange.parse(range);
     List<PortfolioTransactionSnapshot> snapshots =
         assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, symbol);
     if (snapshots.isEmpty()) {
-      return new AssetHoldingsHistoryResponse(List.of(), List.of());
+      return new AssetHoldingsHistoryResponse(
+          List.of(),
+          List.of(),
+          baseCurrency == null ? null : CurrencyConverter.normalize(baseCurrency));
     }
 
     AssetType assetType = AssetType.from(snapshots.get(snapshots.size() - 1).assetType());
     Instant end = Instant.now(clock);
     Instant start = determineStart(parsedRange, snapshots, end);
-    List<PricePoint> prices =
+    PricedSeries priced =
         FixedIncomeSeriesBuilder.isAccrualValued(assetType)
-            ? fixedIncomeSeriesBuilder.build(snapshots, start, end)
+            ? new PricedSeries(
+                fixedIncomeSeriesBuilder.build(snapshots, start, end), mxnOrUsd(snapshots))
             : storedOrFetched(assetType, symbol, snapshots, parsedRange, start, end);
+    BaseCurrencyFx fx = toBase(baseCurrency, start, priced.currency());
+    List<PricePoint> prices =
+        fx == null ? priced.points() : fx.convert(priced.points(), priced.currency());
+    String currency = fx == null ? priced.currency() : fx.base();
     // Un solo simbolo: resolver splitsFor(symbol) una vez y reutilizar en serie y markers.
     List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits =
         SplitFactors.splitsOf(stockSplitPort, symbol);
@@ -141,7 +196,30 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
       series = series.stream().filter(point -> point.time() >= startEpoch).toList();
     }
 
-    return new AssetHoldingsHistoryResponse(series, markers(snapshots, splits));
+    return new AssetHoldingsHistoryResponse(series, markers(snapshots, splits, fx), currency);
+  }
+
+  /** La serie de precios y la moneda en que viene. */
+  private record PricedSeries(List<PricePoint> points, String currency) {}
+
+  /** Convertidor a la base; null si no se pidió base o no hay regla para esa moneda. */
+  private BaseCurrencyFx toBase(String baseCurrency, Instant start, String seriesCurrency) {
+    if (baseCurrency == null || fxRateHistoryPort == null) {
+      return null;
+    }
+    BaseCurrencyFx fx =
+        new BaseCurrencyFx(
+            CurrencyConverter.normalize(baseCurrency), start, fxRateHistoryPort, currencyConverter);
+    return fx.canConvert(seriesCurrency) ? fx : null;
+  }
+
+  /** Moneda de un bono: pesos si alguna de sus operaciones fue en pesos (como la gráfica total). */
+  private static String mxnOrUsd(List<PortfolioTransactionSnapshot> snapshots) {
+    return snapshots.stream()
+            .map(PortfolioTransactionSnapshot::currency)
+            .anyMatch(CurrencyConverter.MXN::equalsIgnoreCase)
+        ? CurrencyConverter.MXN
+        : CurrencyConverter.USD;
   }
 
   /**
@@ -149,7 +227,7 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
    * moneda de su mercado. El intradía de EUA (1D) y lo que el almacén no cubre sigue con la cadena
    * de siempre; en la BMV no hay intradía, así que 1D muestra los últimos cierres.
    */
-  private List<PricePoint> storedOrFetched(
+  private PricedSeries storedOrFetched(
       AssetType assetType,
       String symbol,
       List<PortfolioTransactionSnapshot> snapshots,
@@ -162,7 +240,9 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
           && (PriceListing.MX.equals(listing.get().market())
               || range.resolution() != Resolution.INTRADAY)) {
         try {
-          return dailyPriceStore.series(listing.get(), start.atZone(ZoneOffset.UTC).toLocalDate());
+          return new PricedSeries(
+              dailyPriceStore.series(listing.get(), start.atZone(ZoneOffset.UTC).toLocalDate()),
+              listing.get().currency());
         } catch (RuntimeException ex) {
           log.warn(
               "Almacen de cierres no disponible para {}; se usa la cadena de proveedores: {}",
@@ -171,7 +251,9 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
         }
       }
     }
-    return fetchPrices(assetType, symbol, range, start, end);
+    // La cadena de proveedores cotiza en dólares (ADR-0044 D2).
+    return new PricedSeries(
+        fetchPrices(assetType, symbol, range, start, end), CurrencyConverter.USD);
   }
 
   private List<PricePoint> fetchPrices(
@@ -229,7 +311,8 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
 
   private List<AssetHistoryMarkerResponse> markers(
       List<PortfolioTransactionSnapshot> snapshots,
-      List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits) {
+      List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData> splits,
+      BaseCurrencyFx fx) {
     return snapshots.stream()
         .filter(snapshot -> isBuyOrSell(snapshot.transactionType()))
         .map(
@@ -240,9 +323,25 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
                   snapshot.transactionDate().toEpochSecond(),
                   snapshot.transactionType().toUpperCase(),
                   amount(SplitFactors.adjustQuantity(snapshot.quantity(), factor)),
-                  amount(SplitFactors.adjustPrice(snapshot.pricePerUnit(), factor, COST_SCALE)));
+                  priceIn(
+                      fx,
+                      amount(SplitFactors.adjustPrice(snapshot.pricePerUnit(), factor, COST_SCALE)),
+                      snapshot));
             })
         .toList();
+  }
+
+  /**
+   * Precio de la operación en la moneda de la serie: con base, convertido con el FIX del día de la
+   * operación; sin tipo de cambio de ese día queda null, para no mostrarlo en otra moneda.
+   */
+  private static BigDecimal priceIn(
+      BaseCurrencyFx fx, BigDecimal price, PortfolioTransactionSnapshot snapshot) {
+    if (fx == null) {
+      return price;
+    }
+    return fx.convertOn(price, snapshot.currency(), snapshot.transactionDate().toLocalDate())
+        .orElse(null);
   }
 
   private boolean isBuyOrSell(String type) {

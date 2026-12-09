@@ -14,12 +14,14 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import com.mx.cryptomonitor.marketdata.application.port.out.FxRateHistoryPort;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData;
 import com.mx.cryptomonitor.marketdata.application.port.out.StockSplitPort;
 import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHoldingsHistoryResponse;
@@ -252,6 +254,93 @@ class GetAssetHoldingsHistoryServiceTest {
     withStore(store).getAssetHoldingsHistory(userId, "WETO", "3M");
 
     verify(marketPriceHistoryPort).getPriceHistory(AssetType.STOCK, "WETO", "3M");
+  }
+
+  // ── ADR-0044 F3: la serie por activo en la moneda base del usuario ──────────
+
+  @Test
+  void bmvPositionInADollarBaseUsesEachDaysFix() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    FxRateHistoryPort fixes = Mockito.mock(FxRateHistoryPort.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "BIMBOA"))
+        .thenReturn(List.of(listed("BIMBOA", "BUY", "XMEX")));
+    when(store.series(new PriceListing("MX", "BIMBOA", "MXN", "XMEX"), LocalDate.of(2026, 8, 22)))
+        .thenReturn(
+            List.of(
+                new PricePoint(Instant.parse("2026-08-28T00:00:00Z"), new BigDecimal("58.87")),
+                new PricePoint(Instant.parse("2026-08-31T00:00:00Z"), new BigDecimal("60.00"))));
+    TreeMap<LocalDate, BigDecimal> fix = new TreeMap<>();
+    fix.put(LocalDate.of(2026, 8, 27), new BigDecimal("18.50"));
+    fix.put(LocalDate.of(2026, 8, 31), new BigDecimal("18.00"));
+    when(fixes.usdMxnRatesBetween(any(), any())).thenReturn(fix);
+
+    AssetHoldingsHistoryResponse response =
+        withStoreAndFx(store, fixes).getAssetHoldingsHistory(userId, "BIMBOA", "3M", "USD");
+
+    assertThat(response.currency()).isEqualTo("USD");
+    // 15 × 58.87 / 18.50 (FIX del 27, vigente el 28) y 15 × 60.00 / 18.00 (FIX del 31).
+    assertThat(response.series())
+        .extracting(TimeValuePoint::value)
+        .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .containsExactly(new BigDecimal("47.73"), new BigDecimal("50.00"));
+    // La compra del 28 a 59.18 MXN, con el FIX de ese día.
+    assertThat(response.markers().get(0).price()).isEqualByComparingTo("3.19891892");
+  }
+
+  @Test
+  void bmvPositionInAPesoBaseIsNotConverted() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    FxRateHistoryPort fixes = Mockito.mock(FxRateHistoryPort.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "BIMBOA"))
+        .thenReturn(List.of(listed("BIMBOA", "BUY", "XMEX")));
+    when(store.series(new PriceListing("MX", "BIMBOA", "MXN", "XMEX"), LocalDate.of(2026, 8, 22)))
+        .thenReturn(
+            List.of(
+                new PricePoint(Instant.parse("2026-08-28T00:00:00Z"), new BigDecimal("58.87"))));
+
+    AssetHoldingsHistoryResponse response =
+        withStoreAndFx(store, fixes).getAssetHoldingsHistory(userId, "BIMBOA", "3M", "MXN");
+
+    assertThat(response.currency()).isEqualTo("MXN");
+    assertThat(response.series())
+        .containsExactly(new TimeValuePoint(1787875200L, new BigDecimal("883.05")));
+    assertThat(response.markers().get(0).price()).isEqualByComparingTo("59.18");
+    Mockito.verifyNoInteractions(fixes);
+  }
+
+  @Test
+  void theLegacyCallStaysInTheListingCurrencyAndSaysSo() {
+    DailyPriceHistoryStore store = Mockito.mock(DailyPriceHistoryStore.class);
+    FxRateHistoryPort fixes = Mockito.mock(FxRateHistoryPort.class);
+    UUID userId = UUID.randomUUID();
+    when(assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, "BIMBOA"))
+        .thenReturn(List.of(listed("BIMBOA", "BUY", "XMEX")));
+    when(store.series(new PriceListing("MX", "BIMBOA", "MXN", "XMEX"), LocalDate.of(2026, 8, 22)))
+        .thenReturn(
+            List.of(
+                new PricePoint(Instant.parse("2026-08-28T00:00:00Z"), new BigDecimal("58.87"))));
+
+    AssetHoldingsHistoryResponse response =
+        withStoreAndFx(store, fixes).getAssetHoldingsHistory(userId, "BIMBOA", "3M");
+
+    assertThat(response.currency()).isEqualTo("MXN");
+    assertThat(response.series())
+        .containsExactly(new TimeValuePoint(1787875200L, new BigDecimal("883.05")));
+    Mockito.verifyNoInteractions(fixes);
+  }
+
+  private GetAssetHoldingsHistoryService withStoreAndFx(
+      DailyPriceHistoryStore store, FxRateHistoryPort fixes) {
+    return new GetAssetHoldingsHistoryService(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        symbol -> List.of(),
+        Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC),
+        store,
+        fixes,
+        null);
   }
 
   private GetAssetHoldingsHistoryService withStore(DailyPriceHistoryStore store) {

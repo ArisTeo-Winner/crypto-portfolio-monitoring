@@ -204,7 +204,8 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
     // Memo por request: splitsFor(symbol) se resuelve una sola vez por simbolo (evita O(N)
     // lecturas a la DB con un heavy user). Local => thread-safe en este @Service singleton.
     Map<String, List<StockSplitData>> splitsBySymbol = new java.util.HashMap<>();
-    FxToBase fx = new FxToBase(base, chartResolution.start());
+    BaseCurrencyFx fx =
+        new BaseCurrencyFx(base, chartResolution.start(), fxRateHistoryPort, currencyConverter);
 
     List<String> unavailableSymbols = new ArrayList<>();
     List<PortfolioAssetHistoryInput> assets =
@@ -331,7 +332,7 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       ChartResolution chartResolution,
       List<String> unavailableSymbols,
       Map<String, List<StockSplitData>> splitsBySymbol,
-      FxToBase fx) {
+      BaseCurrencyFx fx) {
     List<PricePoint> prices;
     boolean usdBase = CurrencyConverter.USD.equals(fx.base());
     Optional<List<PricePoint>> stored =
@@ -519,87 +520,12 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   }
 
   private static boolean isUsdMxnPair(String from, String to) {
-    return (CurrencyConverter.USD.equals(from) && CurrencyConverter.MXN.equals(to))
-        || (CurrencyConverter.MXN.equals(from) && CurrencyConverter.USD.equals(to));
+    return BaseCurrencyFx.isUsdMxnPair(from, to);
   }
 
   private static BigDecimal convertUsdMxn(
       BigDecimal amount, String from, String to, BigDecimal usdMxnRate) {
-    if (CurrencyConverter.USD.equals(from) && CurrencyConverter.MXN.equals(to)) {
-      return amount.multiply(usdMxnRate).setScale(COST_SCALE, RoundingMode.HALF_UP);
-    }
-    if (CurrencyConverter.MXN.equals(from) && CurrencyConverter.USD.equals(to)) {
-      return amount.divide(usdMxnRate, COST_SCALE, RoundingMode.HALF_UP);
-    }
-    return amount;
-  }
-
-  /**
-   * Tipos de cambio de una petición para llevar series de precios a la base (ADR-0044 D2): una sola
-   * lectura del rango, compartida por todos los activos. Los días anteriores a hoy usan su FIX (en
-   * fin de semana o festivo, el anterior); hoy usa el tipo de cambio de hoy, el mismo de la tarjeta
-   * de balance, para que el último punto cuadre con ella. Una serie que ya está en la base no se
-   * toca.
-   */
-  private final class FxToBase {
-
-    private final String base;
-    private final LocalDate from;
-    private NavigableMap<LocalDate, BigDecimal> fix;
-    private BigDecimal today;
-
-    private FxToBase(String base, Instant from) {
-      this.base = base;
-      this.from = from.atZone(ZoneOffset.UTC).toLocalDate();
-    }
-
-    String base() {
-      return base;
-    }
-
-    List<PricePoint> convert(List<PricePoint> series, String sourceCurrency) {
-      String source = CurrencyConverter.normalize(sourceCurrency);
-      if (series.isEmpty() || !isUsdMxnPair(source, base)) {
-        return series;
-      }
-      load();
-      LocalDate todayDate = LocalDate.now(ZoneOffset.UTC);
-      List<PricePoint> converted = new ArrayList<>(series.size());
-      for (PricePoint point : series) {
-        BigDecimal rate = rateFor(point.time().atZone(ZoneOffset.UTC).toLocalDate(), todayDate);
-        // Sin tipo de cambio el punto se omite: no se suma en otra moneda.
-        if (rate != null && rate.signum() > 0) {
-          converted.add(
-              new PricePoint(point.time(), convertUsdMxn(point.price(), source, base, rate)));
-        }
-      }
-      return converted;
-    }
-
-    private BigDecimal rateFor(LocalDate day, LocalDate todayDate) {
-      if (!day.isBefore(todayDate) && today != null) {
-        return today;
-      }
-      Map.Entry<LocalDate, BigDecimal> entry = fix.floorEntry(day);
-      if (entry == null) {
-        entry = fix.firstEntry();
-      }
-      return entry != null ? entry.getValue() : today;
-    }
-
-    private void load() {
-      if (fix != null) {
-        return;
-      }
-      LocalDate todayDate = LocalDate.now(ZoneOffset.UTC);
-      fix =
-          fxRateHistoryPort.usdMxnRatesBetween(
-              from.isAfter(todayDate) ? todayDate : from, todayDate);
-      today =
-          currencyConverter != null
-              ? currencyConverter.todayUsdMxnRate().orElse(null)
-              : Optional.ofNullable(fix.lastEntry()).map(Map.Entry::getValue).orElse(null);
-    }
+    return BaseCurrencyFx.convertUsdMxn(amount, from, to, usdMxnRate);
   }
 
   private AssetIdentity toAssetIdentity(PortfolioAssetReference asset) {

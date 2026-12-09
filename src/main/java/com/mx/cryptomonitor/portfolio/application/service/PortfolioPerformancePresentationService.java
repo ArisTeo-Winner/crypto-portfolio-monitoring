@@ -5,6 +5,8 @@ import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
+import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHistoryEnvelopeResponse;
+import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHoldingsHistoryResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.MoneyPresentation;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryMeta;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryPointResponse;
@@ -110,6 +112,36 @@ public class PortfolioPerformancePresentationService {
             baseMeta.unavailableSymbols(),
             moneyPresentationConverter.toEnvelope(ctx));
     return new PortfolioHistoryResponse(meta, base.series());
+  }
+
+  /**
+   * Historial de un activo calculado en la moneda base del usuario (ADR-0044 F3), con el mismo
+   * patrón que {@link #presentHistoryComputedIn}: se resuelve la base y se calcula en ella, sin
+   * multiplicar después por el tipo de cambio de hoy. {@code meta.currency} es la moneda real de la
+   * serie: si no hubo tipo de cambio para convertir, la del listado.
+   */
+  public AssetHistoryEnvelopeResponse presentAssetHistoryComputedIn(
+      Function<String, AssetHoldingsHistoryResponse> computeIn,
+      String symbol,
+      String range,
+      PresentationCurrency target) {
+    PresentationContext ctx = moneyPresentationConverter.resolve(target);
+    AssetHoldingsHistoryResponse result = computeIn.apply(ctx.currency().name());
+    List<PortfolioHistoryPointResponse> series =
+        result.series().stream()
+            .map(p -> new PortfolioHistoryPointResponse(p.time(), p.value()))
+            .toList();
+    String currency = result.currency() != null ? result.currency() : ctx.currency().name();
+    return new AssetHistoryEnvelopeResponse(
+        new AssetHistoryEnvelopeResponse.Meta(
+            symbol,
+            range,
+            currency,
+            AssetHistoryEnvelopeResponse.POSITION_VALUE,
+            series.size(),
+            moneyPresentationConverter.toEnvelope(ctx)),
+        series,
+        result.markers());
   }
 
   /**

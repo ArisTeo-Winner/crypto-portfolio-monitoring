@@ -6,5 +6,17 @@ import com.mx.cryptomonitor.portfolio.application.dto.response.AssetHoldingsHist
 
 public interface GetAssetHoldingsHistoryUseCase {
 
-  AssetHoldingsHistoryResponse getAssetHoldingsHistory(UUID userId, String symbol, String range);
+  /**
+   * @param baseCurrency moneda base del usuario (USD | MXN): la serie y los precios de las
+   *     operaciones se convierten con el FIX de cada día (ADR-0044 F3); null = en la moneda del
+   *     listado, como antes
+   */
+  AssetHoldingsHistoryResponse getAssetHoldingsHistory(
+      UUID userId, String symbol, String range, String baseCurrency);
+
+  /** En la moneda del listado (formato legado). */
+  default AssetHoldingsHistoryResponse getAssetHoldingsHistory(
+      UUID userId, String symbol, String range) {
+    return getAssetHoldingsHistory(userId, symbol, range, null);
+  }
 }

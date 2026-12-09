@@ -443,6 +443,60 @@ class PortfolioControllerIntegrationTest {
   }
 
   @Test
+  void getAssetHoldingsHistoryWithTheV2AcceptReturnsTheEnvelopeWithItsCurrency() throws Exception {
+    // ADR-0044 F3: el mismo historial, con moneda declarada y las operaciones en el mismo cuerpo.
+    OffsetDateTime buyDate = OffsetDateTime.of(2026, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+    OffsetDateTime sellDate = OffsetDateTime.of(2026, 1, 3, 0, 0, 0, 0, ZoneOffset.UTC);
+    transactionRepository.saveAndFlush(
+        transaction(
+            testUser,
+            "SOL",
+            "BUY",
+            new BigDecimal("2"),
+            new BigDecimal("10.00"),
+            new BigDecimal("20.00"),
+            buyDate));
+    transactionRepository.saveAndFlush(
+        transaction(
+            testUser,
+            "SOL",
+            "SELL",
+            new BigDecimal("1"),
+            new BigDecimal("12.00"),
+            new BigDecimal("12.00"),
+            sellDate));
+    org.mockito.Mockito.when(
+            marketPriceHistoryPort.getPriceHistory(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("SOL"),
+                org.mockito.ArgumentMatchers.eq("6M")))
+        .thenReturn(
+            java.util.List.of(
+                new PricePoint(
+                    java.time.Instant.parse("2026-01-01T00:00:00Z"), new BigDecimal("10.50")),
+                new PricePoint(
+                    java.time.Instant.parse("2026-01-02T00:00:00Z"), new BigDecimal("11.00")),
+                new PricePoint(
+                    java.time.Instant.parse("2026-01-03T00:00:00Z"), new BigDecimal("12.00"))));
+
+    mockMvc
+        .perform(
+            get("/api/v1/me/portfolio/assets/{symbol}/history", "SOL")
+                .param("range", "180d")
+                .header("Accept", "application/vnd.portfolio.v2+json")
+                .with(authentication(userAuthentication())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.meta.symbol").value("SOL"))
+        .andExpect(jsonPath("$.meta.currency").value("USD"))
+        .andExpect(jsonPath("$.meta.valueKind").value("POSITION_VALUE"))
+        .andExpect(jsonPath("$.meta.points").value(3))
+        .andExpect(jsonPath("$.series", Matchers.hasSize(3)))
+        .andExpect(jsonPath("$.series[0].value").value(21.00))
+        .andExpect(jsonPath("$.markers", Matchers.hasSize(2)))
+        .andExpect(jsonPath("$.markers[0].type").value("BUY"));
+  }
+
+  @Test
   void getAssetHoldingsHistoryAllUsesDynamicResolutionInsteadOfLiteralAllRange() throws Exception {
     OffsetDateTime buyDate = OffsetDateTime.of(2026, 5, 17, 0, 0, 0, 0, ZoneOffset.UTC);
     transactionRepository.saveAndFlush(
