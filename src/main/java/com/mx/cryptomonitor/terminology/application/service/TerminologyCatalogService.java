@@ -81,8 +81,7 @@ public class TerminologyCatalogService {
       TerminologyCatalog previous = snapshot;
       snapshot = fresh;
       if (previous != null && !previous.version().equals(fresh.version())) {
-        log.info(
-            "Terminología: versión {} reemplaza a {}", fresh.version(), previous.version());
+        log.info("Terminología: versión {} reemplaza a {}", fresh.version(), previous.version());
       }
     } catch (DataAccessException ex) {
       // Una caída momentánea de la base no debe vaciar el catálogo que ya se está sirviendo.
@@ -106,7 +105,8 @@ public class TerminologyCatalogService {
                     ConceptNotEquivalentEntity::getConceptId,
                     Collectors.mapping(
                         ConceptNotEquivalentEntity::getOtherConceptId,
-                        Collectors.collectingAndThen(Collectors.toList(), list -> list.stream().sorted().toList()))));
+                        Collectors.collectingAndThen(
+                            Collectors.toList(), list -> list.stream().sorted().toList()))));
 
     Map<String, Concept> byId = new HashMap<>();
     for (ConceptEntity entity : concepts.findAll()) {
@@ -149,7 +149,9 @@ public class TerminologyCatalogService {
           concept.variants().stream().anyMatch(v -> v.locale() == locale && v.isBase());
       if (!hasBase) {
         log.error(
-            "Terminología: el concepto {} no tiene variante base en '{}'", concept.id(), locale.wire());
+            "Terminología: el concepto {} no tiene variante base en '{}'",
+            concept.id(),
+            locale.wire());
       }
     }
   }
@@ -161,7 +163,9 @@ public class TerminologyCatalogService {
         entity.getAssetClass() == null
             ? null
             : wire(entity.getAssetClass(), TermAssetClass::fromWire, "asset_class"),
-        entity.getDomain() == null ? null : wire(entity.getDomain(), TermDomain::fromWire, "domain"),
+        entity.getDomain() == null
+            ? null
+            : wire(entity.getDomain(), TermDomain::fromWire, "domain"),
         entity.getInvestorLevel() == null
             ? null
             : wire(entity.getInvestorLevel(), InvestorLevel::fromWire, "investor_level"),
@@ -179,7 +183,8 @@ public class TerminologyCatalogService {
         ForbiddenScope.valueOf(entity.getScope()));
   }
 
-  // Los CHECK de la migración impiden valores fuera del contrato; si aparece uno, es un error de datos.
+  // Los CHECK de la migración impiden valores fuera del contrato; si aparece uno, es un error de
+  // datos.
   private static <T> T wire(
       String value, Function<String, java.util.Optional<T>> parser, String column) {
     return parser

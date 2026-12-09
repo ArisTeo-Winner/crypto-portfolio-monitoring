@@ -86,9 +86,9 @@ public class PortfolioPerformancePresentationService {
 
   /**
    * Historial calculado directamente en la moneda del usuario (ADR-0044): el motor lleva cada
-   * operación y cada precio a la base con el tipo de cambio de su día, así que aquí no se multiplica
-   * nada; solo se declara la moneda y se adjunta el envelope. Si no hay tipo de cambio de hoy, el
-   * contexto cae a USD y el historial se calcula en dólares (ADR-0044 D6).
+   * operación y cada precio a la base con el tipo de cambio de su día, así que aquí no se
+   * multiplica nada; solo se declara la moneda y se adjunta el envelope. Si no hay tipo de cambio
+   * de hoy, el contexto cae a USD y el historial se calcula en dólares (ADR-0044 D6).
    *
    * @param computeIn calcula el historial en la moneda dada ({@code USD} o {@code MXN})
    */

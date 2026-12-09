@@ -4,8 +4,8 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * Códigos válidos del tarifario (ADR-0047 D1). Las tablas los guardan como texto; aquí se valida que
- * cada valor exista, para que un error de captura no llegue a la base.
+ * Códigos válidos del tarifario (ADR-0047 D1). Las tablas los guardan como texto; aquí se valida
+ * que cada valor exista, para que un error de captura no llegue a la base.
  */
 public final class RatebookCodes {
 

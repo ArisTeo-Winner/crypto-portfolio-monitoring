@@ -26,8 +26,16 @@ class TerminologyContextParserTest {
     TermContext context =
         parser.parse(
             params(
-                "locale", "es", "region", "MX", "domain", "portfolio", "assetClass", "fixedIncome",
-                "level", "default"));
+                "locale",
+                "es",
+                "region",
+                "MX",
+                "domain",
+                "portfolio",
+                "assetClass",
+                "fixedIncome",
+                "level",
+                "default"));
 
     assertThat(context)
         .isEqualTo(
@@ -54,14 +62,14 @@ class TerminologyContextParserTest {
   void rejectsMissingRequiredParameters() {
     assertThatThrownBy(() -> parser.parse(params()))
         .isInstanceOfSatisfying(
-            InvalidTerminologyContextException.class,
-            ex -> assertThat(ex.getErrors()).hasSize(2));
+            InvalidTerminologyContextException.class, ex -> assertThat(ex.getErrors()).hasSize(2));
   }
 
   @Test
   @DisplayName("Un parámetro desconocido es 400, no se ignora")
   void rejectsUnknownParameter() {
-    assertThatThrownBy(() -> parser.parse(params("locale", "es", "domain", "portfolio", "lang", "es")))
+    assertThatThrownBy(
+            () -> parser.parse(params("locale", "es", "domain", "portfolio", "lang", "es")))
         .isInstanceOfSatisfying(
             InvalidTerminologyContextException.class,
             ex -> assertThat(ex.getErrors()).containsExactly("Parámetro no permitido: lang"));
@@ -73,7 +81,8 @@ class TerminologyContextParserTest {
     assertThatThrownBy(
             () ->
                 parser.parse(
-                    params("locale", "es", "domain", "portfolio", "<script>alert(1)</script>", "x")))
+                    params(
+                        "locale", "es", "domain", "portfolio", "<script>alert(1)</script>", "x")))
         .isInstanceOfSatisfying(
             InvalidTerminologyContextException.class,
             ex ->

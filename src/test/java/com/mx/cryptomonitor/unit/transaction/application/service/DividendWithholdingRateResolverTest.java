@@ -37,9 +37,25 @@ class DividendWithholdingRateResolverTest {
   @Test
   void aUsDividendUsesTheTreatyRateAndMexicoWithholdsOnTheNet() {
     when(rates.taxRule("US", "DIVIDEND_WITHHOLDING_SOURCE", "GENERAL", "US", "TREATY_W8BEN", PAY))
-        .thenReturn(Optional.of(rule(US_RULES, "DIVIDEND_WITHHOLDING_SOURCE", "US", "TREATY_W8BEN", "0.10", "ON_GROSS_DIVIDEND")));
+        .thenReturn(
+            Optional.of(
+                rule(
+                    US_RULES,
+                    "DIVIDEND_WITHHOLDING_SOURCE",
+                    "US",
+                    "TREATY_W8BEN",
+                    "0.10",
+                    "ON_GROSS_DIVIDEND")));
     when(rates.taxRule("MX", "DIVIDEND_WITHHOLDING_MX", "GENERAL", "US", "ANY", PAY))
-        .thenReturn(Optional.of(rule(MX_RULES, "DIVIDEND_WITHHOLDING_MX", "US", "ANY", "0.10", "ON_NET_AFTER_FOREIGN")));
+        .thenReturn(
+            Optional.of(
+                rule(
+                    MX_RULES,
+                    "DIVIDEND_WITHHOLDING_MX",
+                    "US",
+                    "ANY",
+                    "0.10",
+                    "ON_NET_AFTER_FOREIGN")));
 
     ResolvedWithholding withholding =
         new DividendWithholdingRateResolver(rates, calculator).resolve("US", PAY);
@@ -63,7 +79,15 @@ class DividendWithholdingRateResolverTest {
   @Test
   void aMexicanDividendHasNoForeignWithholdingAndTenPercentOnTheGross() {
     when(rates.taxRule("MX", "DIVIDEND_WITHHOLDING_MX", "GENERAL", "MX", "PROFITS_FROM_2014", PAY))
-        .thenReturn(Optional.of(rule(MX_RULES, "DIVIDEND_WITHHOLDING_MX", "MX", "PROFITS_FROM_2014", "0.10", "ON_GROSS_DIVIDEND")));
+        .thenReturn(
+            Optional.of(
+                rule(
+                    MX_RULES,
+                    "DIVIDEND_WITHHOLDING_MX",
+                    "MX",
+                    "PROFITS_FROM_2014",
+                    "0.10",
+                    "ON_GROSS_DIVIDEND")));
 
     ResolvedWithholding withholding =
         new DividendWithholdingRateResolver(rates, calculator).resolve("MX", PAY);
@@ -93,20 +117,46 @@ class DividendWithholdingRateResolverTest {
   @Test
   void aForeignRuleWithoutTheMexicanOneFallsBackEntirely() {
     when(rates.taxRule("US", "DIVIDEND_WITHHOLDING_SOURCE", "GENERAL", "US", "TREATY_W8BEN", PAY))
-        .thenReturn(Optional.of(rule(US_RULES, "DIVIDEND_WITHHOLDING_SOURCE", "US", "TREATY_W8BEN", "0.10", "ON_GROSS_DIVIDEND")));
+        .thenReturn(
+            Optional.of(
+                rule(
+                    US_RULES,
+                    "DIVIDEND_WITHHOLDING_SOURCE",
+                    "US",
+                    "TREATY_W8BEN",
+                    "0.10",
+                    "ON_GROSS_DIVIDEND")));
     when(rates.taxRule("MX", "DIVIDEND_WITHHOLDING_MX", "GENERAL", "US", "ANY", PAY))
         .thenReturn(Optional.empty());
 
     // Mezclar una regla publicada con una propiedad daría una cadena sin respaldo completo.
-    assertThat(new DividendWithholdingRateResolver(rates, calculator).resolve("US", PAY).fromRatebook())
+    assertThat(
+            new DividendWithholdingRateResolver(rates, calculator)
+                .resolve("US", PAY)
+                .fromRatebook())
         .isFalse();
   }
 
   private static TaxRuleView rule(
-      UUID publication, String concept, String counterparty, String condition, String rate, String basis) {
+      UUID publication,
+      String concept,
+      String counterparty,
+      String condition,
+      String rate,
+      String basis) {
     return new TaxRuleView(
-        publication, 1, "TAX:" + concept + ":GENERAL:" + counterparty + ":" + condition, concept,
-        "GENERAL", counterparty, condition, new BigDecimal(rate), basis, "PER_PAYMENT",
-        LocalDate.of(2014, 1, 1), null, "LISR art. 140");
+        publication,
+        1,
+        "TAX:" + concept + ":GENERAL:" + counterparty + ":" + condition,
+        concept,
+        "GENERAL",
+        counterparty,
+        condition,
+        new BigDecimal(rate),
+        basis,
+        "PER_PAYMENT",
+        LocalDate.of(2014, 1, 1),
+        null,
+        "LISR art. 140");
   }
 }

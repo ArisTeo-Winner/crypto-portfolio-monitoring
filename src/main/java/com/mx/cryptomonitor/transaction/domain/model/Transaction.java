@@ -281,8 +281,8 @@ public class Transaction {
    * el camino de siempre ({@code total_value ± fee}). Nunca null; una transferencia no mueve
    * efectivo y da cero.
    *
-   * <p>Un dividendo derivado no descuenta la retención, que vive en {@code DividendDetail}: para eso
-   * está {@link #settledCash(BigDecimal)}.
+   * <p>Un dividendo derivado no descuenta la retención, que vive en {@code DividendDetail}: para
+   * eso está {@link #settledCash(BigDecimal)}.
    */
   public BigDecimal settledCash() {
     return settledCash(null);
@@ -308,10 +308,9 @@ public class Transaction {
     BigDecimal charges = fee != null ? fee : BigDecimal.ZERO;
     return switch (type) {
       case "BUY" -> total.add(charges);
-      case "DIVIDEND" ->
-          total
-              .subtract(charges)
-              .subtract(dividendTaxWithheld != null ? dividendTaxWithheld : BigDecimal.ZERO);
+      case "DIVIDEND" -> total
+          .subtract(charges)
+          .subtract(dividendTaxWithheld != null ? dividendTaxWithheld : BigDecimal.ZERO);
       default -> total.subtract(charges);
     };
   }
@@ -328,9 +327,10 @@ public class Transaction {
    *   <li>el que reporta el comprobante;
    *   <li>{@code total_value}, si ya está en centavos exactos (BMV: precio a centavos × títulos
    *       enteros): ese es el bruto del broker, y una comisión distinta va al ajuste;
-   *   <li>con fracciones de centavo (títulos fraccionarios), el que se deduce del neto y el desglose:
-   *       {@code neto − cargos} en una compra, {@code neto + cargos} en una venta. Es lo que el broker
-   *       redondeó: WETO 377.13248 × 0.11 = 41.4845728, comprobante 41.48 + 0.10 = 41.58.
+   *   <li>con fracciones de centavo (títulos fraccionarios), el que se deduce del neto y el
+   *       desglose: {@code neto − cargos} en una compra, {@code neto + cargos} en una venta. Es lo
+   *       que el broker redondeó: WETO 377.13248 × 0.11 = 41.4845728, comprobante 41.48 + 0.10 =
+   *       41.58.
    * </ol>
    *
    * @param reportedGross bruto o principal del comprobante; null si no lo trae
@@ -356,8 +356,7 @@ public class Transaction {
       return;
     }
     boolean hasBreakdown = brokerCommission != null || brokerIva != null || otherFees != null;
-    BigDecimal explained =
-        orZero(brokerCommission).add(orZero(brokerIva)).add(orZero(otherFees));
+    BigDecimal explained = orZero(brokerCommission).add(orZero(brokerIva)).add(orZero(otherFees));
     BigDecimal computedGross = totalValue != null ? totalValue : BigDecimal.ZERO;
     if (reportedGrossAmount == null && hasBreakdown && !inExactCents(computedGross)) {
       BigDecimal deduced =
@@ -377,8 +376,8 @@ public class Transaction {
   }
 
   /**
-   * Quita el neto del comprobante: la operación vuelve al camino derivado (ADR-0045 D6). La fecha de
-   * liquidación se va con él, porque describía ese comprobante.
+   * Quita el neto del comprobante: la operación vuelve al camino derivado (ADR-0045 D6). La fecha
+   * de liquidación se va con él, porque describía ese comprobante.
    */
   public void clearSettlement() {
     this.settledAmount = null;

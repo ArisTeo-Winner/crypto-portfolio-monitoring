@@ -129,7 +129,9 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
         clock);
   }
 
-  /** @param dailyPriceStore null si el almacén de cierres está apagado */
+  /**
+   * @param dailyPriceStore null si el almacén de cierres está apagado
+   */
   GetDailySummaryService(
       TransactionHistoryPort transactionHistoryPort,
       DailyPriceHistoryStore dailyPriceStore,
@@ -579,9 +581,13 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
             .accruedPriceAt(lots, previousDate.atStartOfDay().toInstant(ZoneOffset.UTC))
             .orElse(null);
     BigDecimal current =
-        fixedIncome.accruedPriceAt(lots, anchor.atStartOfDay().toInstant(ZoneOffset.UTC)).orElse(null);
+        fixedIncome
+            .accruedPriceAt(lots, anchor.atStartOfDay().toInstant(ZoneOffset.UTC))
+            .orElse(null);
     String currency =
-        snapshots.stream().map(PortfolioTransactionSnapshot::currency).anyMatch(MXN::equalsIgnoreCase)
+        snapshots.stream()
+                .map(PortfolioTransactionSnapshot::currency)
+                .anyMatch(MXN::equalsIgnoreCase)
             ? MXN
             : USD;
     return new Window(
@@ -682,9 +688,9 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
   // ── Tipo de cambio ──────────────────────────────────────────────────────────
 
   /**
-   * Factores de la moneda del listado a la base. "Ayer" usa el FIX de su fecha; "hoy" usa el tipo de
-   * cambio de hoy si el resumen es de ahora, igual que la tarjeta de balance y el punto de hoy de la
-   * gráfica (ADR-0044), o el FIX de su fecha si es un día pasado.
+   * Factores de la moneda del listado a la base. "Ayer" usa el FIX de su fecha; "hoy" usa el tipo
+   * de cambio de hoy si el resumen es de ahora, igual que la tarjeta de balance y el punto de hoy
+   * de la gráfica (ADR-0044), o el FIX de su fecha si es un día pasado.
    */
   private final class Fx {
     private final String base;
@@ -761,7 +767,9 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
   /** Último valor válido por título de un dado de baja; null si no se conoce. */
   private record Frozen(BigDecimal price) {}
 
-  /** @param tradingToday hoy si hoy hay sesión; null si no */
+  /**
+   * @param tradingToday hoy si hoy hay sesión; null si no
+   */
   private record SessionDates(
       LocalDate previous, LocalDate current, boolean live, LocalDate tradingToday) {}
 
@@ -861,11 +869,10 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
     return switch (type) {
       case "BUY" -> Optional.of(TradeKind.BUY);
       case "SELL" -> Optional.of(TradeKind.SELL);
-      case "TRANSFER" ->
-          Optional.of(
-              "TRANSFER_OUT".equalsIgnoreCase(transferType)
-                  ? TradeKind.TRANSFER_OUT
-                  : TradeKind.TRANSFER_IN);
+      case "TRANSFER" -> Optional.of(
+          "TRANSFER_OUT".equalsIgnoreCase(transferType)
+              ? TradeKind.TRANSFER_OUT
+              : TradeKind.TRANSFER_IN);
       default -> Optional.empty();
     };
   }

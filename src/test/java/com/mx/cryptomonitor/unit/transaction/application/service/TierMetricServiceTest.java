@@ -66,7 +66,8 @@ class TierMetricServiceTest {
     ArgumentCaptor<OffsetDateTime> from = ArgumentCaptor.forClass(OffsetDateTime.class);
     ArgumentCaptor<OffsetDateTime> to = ArgumentCaptor.forClass(OffsetDateTime.class);
     verify(transactions).findTierTrades(eq(USER), from.capture(), to.capture());
-    assertThat(from.getValue().atZoneSameInstant(MX).toLocalDate()).isEqualTo(LocalDate.of(2026, 8, 29));
+    assertThat(from.getValue().atZoneSameInstant(MX).toLocalDate())
+        .isEqualTo(LocalDate.of(2026, 8, 29));
     assertThat(to.getValue().atZoneSameInstant(MX).toLocalDate())
         .as("la operación del día no cuenta para su propio escalón")
         .isEqualTo(LocalDate.of(2026, 11, 29));
@@ -82,13 +83,18 @@ class TierMetricServiceTest {
 
     Optional<BigDecimal> metric =
         service.metric(
-            USER, "ACTINVER_TRADE", "SUM_TRADED_30_BUSINESS_DAYS", "MXN", LocalDate.of(2026, 11, 30));
+            USER,
+            "ACTINVER_TRADE",
+            "SUM_TRADED_30_BUSINESS_DAYS",
+            "MXN",
+            LocalDate.of(2026, 11, 30));
 
     assertThat(metric).hasValueSatisfying(m -> assertThat(m).isEqualByComparingTo("250000"));
     ArgumentCaptor<OffsetDateTime> from = ArgumentCaptor.forClass(OffsetDateTime.class);
     verify(transactions).findTierTrades(eq(USER), from.capture(), any());
     // 30 días hábiles antes del 30 de noviembre, sin fines de semana ni el 16: 16 de octubre.
-    assertThat(from.getValue().atZoneSameInstant(MX).toLocalDate()).isEqualTo(LocalDate.of(2026, 10, 16));
+    assertThat(from.getValue().atZoneSameInstant(MX).toLocalDate())
+        .isEqualTo(LocalDate.of(2026, 10, 16));
   }
 
   @Test

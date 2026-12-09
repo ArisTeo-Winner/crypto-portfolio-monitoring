@@ -113,7 +113,8 @@ public final class RatebookRules {
     if (kind == RatebookKind.TAX_RULES && !TAX_SCOPES.contains(scope)) {
       errors.add("Jurisdicción no soportada: " + scope + " (MX o US)");
     }
-    if (kind == RatebookKind.BROKER_FEES && (scope == null || !BROKER_SCOPE.matcher(scope).matches())) {
+    if (kind == RatebookKind.BROKER_FEES
+        && (scope == null || !BROKER_SCOPE.matcher(scope).matches())) {
       errors.add("Código de broker inválido: mayúsculas, números y _ (2 a 32)");
     }
   }
@@ -150,8 +151,7 @@ public final class RatebookRules {
         errors.add("sourceUrl debe ser https, sin usuario ni contraseña");
         return;
       }
-      boolean allowed =
-          domains.stream().anyMatch(d -> host.equals(d) || host.endsWith("." + d));
+      boolean allowed = domains.stream().anyMatch(d -> host.equals(d) || host.endsWith("." + d));
       if (!allowed) {
         errors.add(
             "sourceUrl debe ser de un dominio oficial del ámbito: " + String.join(", ", domains));
@@ -173,8 +173,16 @@ public final class RatebookRules {
       String at = "taxRules[" + i + "]";
       var concept = RatebookCodes.parse(TaxConcept.class, l.getConcept());
       enumField(at + ".concept", concept.isPresent(), l.getConcept(), errors);
-      enumField(at + ".region", RatebookCodes.parse(Region.class, l.getRegion()).isPresent(), l.getRegion(), errors);
-      enumField(at + ".condition", RatebookCodes.parse(Condition.class, l.getCondition()).isPresent(), l.getCondition(), errors);
+      enumField(
+          at + ".region",
+          RatebookCodes.parse(Region.class, l.getRegion()).isPresent(),
+          l.getRegion(),
+          errors);
+      enumField(
+          at + ".condition",
+          RatebookCodes.parse(Condition.class, l.getCondition()).isPresent(),
+          l.getCondition(),
+          errors);
       var basis = RatebookCodes.parse(Basis.class, l.getBasis());
       enumField(at + ".basis", basis.isPresent(), l.getBasis(), errors);
       var period = RatebookCodes.parse(Period.class, l.getPeriod());
@@ -183,7 +191,8 @@ public final class RatebookRules {
           && (l.getCounterparty() == null || !COUNTRY.matcher(l.getCounterparty()).matches())) {
         errors.add(at + ".counterparty debe ser ANY o un código de país de 2 letras");
       }
-      BigDecimal max = concept.filter(c -> c == TaxConcept.VAT_ON_BROKERAGE).isPresent() ? MAX_VAT : MAX_TAX;
+      BigDecimal max =
+          concept.filter(c -> c == TaxConcept.VAT_ON_BROKERAGE).isPresent() ? MAX_VAT : MAX_TAX;
       rate(at + ".rate", l.getRate(), max, 6, true, errors);
       validity(at, l.getValidFrom(), l.getValidTo(), errors);
       text(at + ".legalReference", l.getLegalReference(), 200, true, errors);
@@ -197,7 +206,8 @@ public final class RatebookRules {
                 Collectors.groupingBy(
                     TaxRuleLine::ruleKey,
                     LinkedHashMap::new,
-                    Collectors.mapping(l -> new Window(l.getValidFrom(), l.getValidTo()), Collectors.toList()))),
+                    Collectors.mapping(
+                        l -> new Window(l.getValidFrom(), l.getValidTo()), Collectors.toList()))),
         errors);
   }
 
@@ -206,7 +216,8 @@ public final class RatebookRules {
     switch (concept) {
       case ISR_CEDULAR_EQUITY -> {
         if (period != Period.ANNUAL || basis != Basis.ON_ANNUAL_NET_GAIN) {
-          errors.add(at + ": el ISR cedular es anual sobre la ganancia neta (ANNUAL, ON_ANNUAL_NET_GAIN)");
+          errors.add(
+              at + ": el ISR cedular es anual sobre la ganancia neta (ANNUAL, ON_ANNUAL_NET_GAIN)");
         }
       }
       case VAT_ON_BROKERAGE -> {
@@ -240,15 +251,23 @@ public final class RatebookRules {
         errors.add(at + ".planCode repetido: " + p.getPlanCode());
       }
       text(at + ".displayName", p.getDisplayName(), 80, true, errors);
-      enumField(at + ".eligibility", RatebookCodes.parse(Eligibility.class, p.getEligibility()).isPresent(), p.getEligibility(), errors);
+      enumField(
+          at + ".eligibility",
+          RatebookCodes.parse(Eligibility.class, p.getEligibility()).isPresent(),
+          p.getEligibility(),
+          errors);
     }
   }
 
   private static Set<String> plansOf(List<PlanLine> plans) {
-    return plans.stream().map(PlanLine::getPlanCode).filter(Objects::nonNull).collect(Collectors.toSet());
+    return plans.stream()
+        .map(PlanLine::getPlanCode)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
   }
 
-  private static void validateFeeRules(List<FeeRuleLine> lines, Set<String> plans, List<String> errors) {
+  private static void validateFeeRules(
+      List<FeeRuleLine> lines, Set<String> plans, List<String> errors) {
     if (lines.isEmpty() || lines.size() > MAX_FEE_LINES) {
       errors.add("Se esperan de 1 a " + MAX_FEE_LINES + " componentes de tarifa");
       return;
@@ -277,18 +296,35 @@ public final class RatebookRules {
     noOverlap(windowsByComponent, errors);
   }
 
-  private static void validateFeeLine(String at, FeeRuleLine l, Set<String> plans, List<String> errors) {
+  private static void validateFeeLine(
+      String at, FeeRuleLine l, Set<String> plans, List<String> errors) {
     if (!plans.contains(l.getPlanCode())) {
       errors.add(at + ".planCode no está en la lista de planes: " + l.getPlanCode());
     }
     var market = RatebookCodes.parse(Market.class, l.getMarket());
     enumField(at + ".market", market.isPresent(), l.getMarket(), errors);
-    enumField(at + ".instrument", RatebookCodes.parse(Instrument.class, l.getInstrument()).isPresent(), l.getInstrument(), errors);
+    enumField(
+        at + ".instrument",
+        RatebookCodes.parse(Instrument.class, l.getInstrument()).isPresent(),
+        l.getInstrument(),
+        errors);
     var component = RatebookCodes.parse(Component.class, l.getComponent());
     enumField(at + ".component", component.isPresent(), l.getComponent(), errors);
-    enumField(at + ".side", RatebookCodes.parse(Side.class, l.getSide()).isPresent(), l.getSide(), errors);
-    enumField(at + ".liquidityRole", RatebookCodes.parse(LiquidityRole.class, l.getLiquidityRole()).isPresent(), l.getLiquidityRole(), errors);
-    enumField(at + ".rounding", RatebookCodes.parse(Rounding.class, l.getRounding()).isPresent(), l.getRounding(), errors);
+    enumField(
+        at + ".side",
+        RatebookCodes.parse(Side.class, l.getSide()).isPresent(),
+        l.getSide(),
+        errors);
+    enumField(
+        at + ".liquidityRole",
+        RatebookCodes.parse(LiquidityRole.class, l.getLiquidityRole()).isPresent(),
+        l.getLiquidityRole(),
+        errors);
+    enumField(
+        at + ".rounding",
+        RatebookCodes.parse(Rounding.class, l.getRounding()).isPresent(),
+        l.getRounding(),
+        errors);
     var tierBasis = RatebookCodes.parse(TierBasis.class, l.getTierBasis());
     enumField(at + ".tierBasis", tierBasis.isPresent(), l.getTierBasis(), errors);
     if (l.getCurrency() == null || !CURRENCY.matcher(l.getCurrency()).matches()) {
@@ -303,7 +339,11 @@ public final class RatebookRules {
       if (market.isPresent() && market.get() != Market.MX_BMV && market.get() != Market.MX_SIC) {
         errors.add(at + ": el IVA mexicano solo aplica en MX_BMV o MX_SIC");
       }
-      enumField(at + ".vatBase", RatebookCodes.parse(VatBase.class, l.getVatBase()).isPresent(), l.getVatBase(), errors);
+      enumField(
+          at + ".vatBase",
+          RatebookCodes.parse(VatBase.class, l.getVatBase()).isPresent(),
+          l.getVatBase(),
+          errors);
     } else if (l.getVatBase() != null) {
       errors.add(at + ".vatBase solo va cuando vatApplies es true");
     }
@@ -378,7 +418,9 @@ public final class RatebookRules {
     }
     List<FeeRuleLine> sorted =
         group.stream()
-            .sorted(Comparator.comparing(l -> l.getTierLower() == null ? BigDecimal.ZERO : l.getTierLower()))
+            .sorted(
+                Comparator.comparing(
+                    l -> l.getTierLower() == null ? BigDecimal.ZERO : l.getTierLower()))
             .toList();
     FeeRuleLine first = sorted.get(0);
     if (first.getTierLower() != null
@@ -393,7 +435,8 @@ public final class RatebookRules {
         return;
       }
       if (next.getTierLower() == null || prev.getTierUpper().compareTo(next.getTierLower()) != 0) {
-        errors.add(key + ": hueco o traslape entre " + prev.getTierUpper() + " y " + next.getTierLower());
+        errors.add(
+            key + ": hueco o traslape entre " + prev.getTierUpper() + " y " + next.getTierLower());
       } else if (prev.isTierUpperInclusive() == next.isTierLowerInclusive()) {
         errors.add(
             key
@@ -441,7 +484,12 @@ public final class RatebookRules {
   }
 
   private static void rate(
-      String field, BigDecimal value, BigDecimal max, int maxScale, boolean required, List<String> errors) {
+      String field,
+      BigDecimal value,
+      BigDecimal max,
+      int maxScale,
+      boolean required,
+      List<String> errors) {
     if (value == null) {
       if (required) {
         errors.add(field + " es obligatoria");
@@ -449,7 +497,11 @@ public final class RatebookRules {
       return;
     }
     if (value.signum() < 0 || value.compareTo(max) > 0) {
-      errors.add(field + " fuera de rango: de 0 a " + max.toPlainString() + " (como fracción: 0.16 = 16 %)");
+      errors.add(
+          field
+              + " fuera de rango: de 0 a "
+              + max.toPlainString()
+              + " (como fracción: 0.16 = 16 %)");
     }
     if (value.stripTrailingZeros().scale() > maxScale) {
       errors.add(field + " admite hasta " + maxScale + " decimales");
@@ -480,7 +532,8 @@ public final class RatebookRules {
     }
   }
 
-  private static void text(String field, String value, int max, boolean required, List<String> errors) {
+  private static void text(
+      String field, String value, int max, boolean required, List<String> errors) {
     if (isBlank(value)) {
       if (required) {
         errors.add(field + " es obligatorio");

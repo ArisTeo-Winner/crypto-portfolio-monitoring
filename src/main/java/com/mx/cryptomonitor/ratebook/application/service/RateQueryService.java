@@ -30,8 +30,8 @@ import com.mx.cryptomonitor.ratebook.domain.repository.RatebookPublicationReposi
  * Redis → PostgreSQL.
  *
  * <p>La memoria guarda <b>solo contenido inmutable por id</b>, que nunca queda viejo. El puntero
- * "versión vigente" vive en Redis (compartido) y su copia local vence en pocos segundos: un evento en
- * proceso solo llega a la instancia que publicó.
+ * "versión vigente" vive en Redis (compartido) y su copia local vence en pocos segundos: un evento
+ * en proceso solo llega a la instancia que publicó.
  */
 @Service
 public class RateQueryService implements RateQueryPort {

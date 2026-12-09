@@ -10,15 +10,18 @@ import java.util.TreeSet;
  * Diferencias entre un borrador y la versión vigente (ADR-0047 D3, D4).
  *
  * <p>Un cambio es <b>retroactivo</b> si altera lo que ya rigió: se comparan solo los tramos ya
- * iniciados, recortados a hoy. Cerrar a futuro una regla vigente (ponerle {@code validTo} después de
- * hoy) no es retroactivo; cambiar su tasa desde una fecha pasada, sí.
+ * iniciados, recortados a hoy. Cerrar a futuro una regla vigente (ponerle {@code validTo} después
+ * de hoy) no es retroactivo; cambiar su tasa desde una fecha pasada, sí.
  *
  * @param added firmas que están en el borrador y no en la vigente
  * @param removed firmas que están en la vigente y no en el borrador
  * @param changedStartedRuleKeys reglas cuyo pasado cambia (para el impacto)
  */
 public record RatebookDiff(
-    Set<String> added, Set<String> removed, boolean retroactive, Set<String> changedStartedRuleKeys) {
+    Set<String> added,
+    Set<String> removed,
+    boolean retroactive,
+    Set<String> changedStartedRuleKeys) {
 
   public static RatebookDiff between(
       List<TaxRuleLine> currentTax,

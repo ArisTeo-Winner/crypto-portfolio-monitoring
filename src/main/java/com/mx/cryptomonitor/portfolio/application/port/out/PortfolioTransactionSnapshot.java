@@ -88,8 +88,9 @@ public record PortfolioTransactionSnapshot(
     return switch (type) {
       case "BUY" -> total.add(charges);
       case "SELL", "REDEEM" -> total.subtract(charges);
-      case "DIVIDEND" ->
-          total.subtract(charges).subtract(taxWithheld != null ? taxWithheld : BigDecimal.ZERO);
+      case "DIVIDEND" -> total
+          .subtract(charges)
+          .subtract(taxWithheld != null ? taxWithheld : BigDecimal.ZERO);
       default -> BigDecimal.ZERO;
     };
   }

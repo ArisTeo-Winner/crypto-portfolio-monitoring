@@ -48,7 +48,8 @@ public class TransactionRealizedPnlService {
       if ("SELL".equals(transactionType)) {
         BigDecimal soldQuantity = min(amount(transaction.getQuantity()), state.quantity);
         BigDecimal averageCost = averageCost(state);
-        BigDecimal realized = transaction.settledCash().subtract(averageCost.multiply(soldQuantity));
+        BigDecimal realized =
+            transaction.settledCash().subtract(averageCost.multiply(soldQuantity));
         transaction.setRealizedPnl(scaleMoney(realized));
         state.quantity = state.quantity.subtract(soldQuantity);
         state.openCostBasis =

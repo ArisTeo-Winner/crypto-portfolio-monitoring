@@ -11,8 +11,8 @@ import java.util.UUID;
  * receptor deduplica por {@link #eventId()}.
  *
  * @param ruleKey llave estable de la regla aplicada (ver {@code RateQueryPort} y sus vistas)
- * @param appliedOn fecha a la que se aplicó: la de la operación, la del pago o el 1 de enero del año
- *     fiscal
+ * @param appliedOn fecha a la que se aplicó: la de la operación, la del pago o el 1 de enero del
+ *     año fiscal
  */
 public record RateAppliedEvent(
     UUID eventId,

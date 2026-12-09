@@ -972,8 +972,7 @@ public class PortfolioService
     if ("DIVIDEND".equals(transactionType)) {
       // ADR-0014 F4: el income del dividendo entra al Total Return en NETO (bruto - retencion).
       // ADR-0045 F3: ese neto ya viene resuelto por el ledger (neto del comprobante si lo hay).
-      accumulator.dividendIncome =
-          accumulator.dividendIncome.add(settledCash.max(BigDecimal.ZERO));
+      accumulator.dividendIncome = accumulator.dividendIncome.add(settledCash.max(BigDecimal.ZERO));
       return;
     }
 

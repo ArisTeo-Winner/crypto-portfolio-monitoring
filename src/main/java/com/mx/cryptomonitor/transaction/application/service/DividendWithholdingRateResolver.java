@@ -26,8 +26,8 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  *   <li>origen ({@code DIVIDEND_WITHHOLDING_SOURCE}, jurisdicción del emisor): 10 % de EUA con
  *       W-8BEN ({@code TREATY_W8BEN}) o 30 % sin él ({@code NO_TREATY});
- *   <li>local ({@code DIVIDEND_WITHHOLDING_MX}): 10 % sobre el bruto de una emisora mexicana o sobre
- *       el neto de la retención extranjera.
+ *   <li>local ({@code DIVIDEND_WITHHOLDING_MX}): 10 % sobre el bruto de una emisora mexicana o
+ *       sobre el neto de la retención extranjera.
  * </ul>
  *
  * <p>Hasta que exista la cuenta de broker del usuario con su W-8BEN (F3), se supone {@code
@@ -80,7 +80,12 @@ public class DividendWithholdingRateResolver {
         domestic
             ? Optional.empty()
             : rates.taxRule(
-                country, "DIVIDEND_WITHHOLDING_SOURCE", "GENERAL", country, TREATY_W8BEN, paymentDate);
+                country,
+                "DIVIDEND_WITHHOLDING_SOURCE",
+                "GENERAL",
+                country,
+                TREATY_W8BEN,
+                paymentDate);
     Optional<TaxRuleView> local =
         rates.taxRule(
             MX,

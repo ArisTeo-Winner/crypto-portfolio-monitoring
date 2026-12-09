@@ -6,7 +6,10 @@ public class RatebookVersionMismatchException extends RuntimeException {
   private final long currentVersion;
 
   public RatebookVersionMismatchException(long currentVersion) {
-    super("La publicación cambió desde que se leyó; vuelve a leerla (versión actual " + currentVersion + ")");
+    super(
+        "La publicación cambió desde que se leyó; vuelve a leerla (versión actual "
+            + currentVersion
+            + ")");
     this.currentVersion = currentVersion;
   }
 

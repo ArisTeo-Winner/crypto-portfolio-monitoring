@@ -91,8 +91,8 @@ public record RatebookPublicationResponse(
       List<String> warnings) {}
 
   /**
-   * @param timesApplied cuántas veces se aplicaron las reglas cuyo pasado cambia (proyección
-   *     {@code rate_usage})
+   * @param timesApplied cuántas veces se aplicaron las reglas cuyo pasado cambia (proyección {@code
+   *     rate_usage})
    */
   public record Impact(
       boolean retroactive,

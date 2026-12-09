@@ -59,7 +59,8 @@ class DailyPriceHistoryStoreTest {
   private static final PriceListing BIMBOA = new PriceListing("MX", "BIMBOA", "MXN", "XMEX");
   private static final PriceListing WETO = new PriceListing("US", "WETO", "USD", null);
   private static final LocalDate FRIDAY = LocalDate.of(2026, 11, 20);
-  private static final Clock NOW = Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC);
+  private static final Clock NOW =
+      Clock.fixed(Instant.parse("2026-11-22T18:00:00Z"), ZoneOffset.UTC);
 
   private final Map<DailyPriceBarId, DailyPriceBarEntity> barTable = new HashMap<>();
   private final Map<DailyPriceCoverageId, DailyPriceCoverageEntity> coverageTable = new HashMap<>();
@@ -238,7 +239,8 @@ class DailyPriceHistoryStoreTest {
 
     store.series(WETO, LocalDate.of(2024, 11, 22));
 
-    verify(massive).fetchDailyCloses("US", "WETO", LocalDate.of(2024, 11, 22), LocalDate.of(2025, 11, 23));
+    verify(massive)
+        .fetchDailyCloses("US", "WETO", LocalDate.of(2024, 11, 22), LocalDate.of(2025, 11, 23));
     assertThat(barTable.values())
         .extracting(DailyPriceBarEntity::getProvider)
         .containsExactlyInAnyOrder("EODHD", "EODHD", "MASSIVE", "MASSIVE");

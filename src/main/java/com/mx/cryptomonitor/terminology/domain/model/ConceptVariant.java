@@ -3,8 +3,8 @@ package com.mx.cryptomonitor.terminology.domain.model;
 import java.util.Objects;
 
 /**
- * Texto de un concepto para un idioma y, opcionalmente, una región, un tipo de activo, un dominio
- * y un nivel. Un eje {@code null} aplica a cualquier valor del contexto.
+ * Texto de un concepto para un idioma y, opcionalmente, una región, un tipo de activo, un dominio y
+ * un nivel. Un eje {@code null} aplica a cualquier valor del contexto.
  */
 public record ConceptVariant(
     TermLocale locale,

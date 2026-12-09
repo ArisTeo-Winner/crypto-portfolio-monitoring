@@ -29,10 +29,12 @@ import jakarta.validation.constraints.Size;
 public record RatebookDraftRequest(
     @Schema(example = "GBM: ¿Qué comisiones cobran al invertir en GBM? (FAQ)") @Size(max = 300)
         String sourceReference,
-    @Schema(example = "https://gbm.com/faqs/que-comisiones-cobran-al-invertir-en-gbm") @Size(max = 512)
+    @Schema(example = "https://gbm.com/faqs/que-comisiones-cobran-al-invertir-en-gbm")
+        @Size(max = 512)
         String sourceUrl,
     @Schema(example = "2026-11-29") LocalDate sourceCapturedAt,
-    @Schema(description = "SHA-256 opcional del PDF o captura guardada aparte") String evidenceSha256,
+    @Schema(description = "SHA-256 opcional del PDF o captura guardada aparte")
+        String evidenceSha256,
     @Size(max = 500) String notes,
     @Schema(description = "Obligatorio si el cambio altera periodos ya iniciados") @Size(max = 500)
         String retroactiveReason,
@@ -135,12 +137,24 @@ public record RatebookDraftRequest(
     List<PlanLine> planLines =
         mapIndexed(
             plans,
-            (i, p) -> new PlanLine(upper(p.planCode()), trim(p.displayName()), defaulted(upper(p.eligibility()), "ANY")));
+            (i, p) ->
+                new PlanLine(
+                    upper(p.planCode()),
+                    trim(p.displayName()),
+                    defaulted(upper(p.eligibility()), "ANY")));
     if (!errors.isEmpty()) {
       throw new RatebookBadRequestException(errors);
     }
     return new RatebookDraft(
-        sourceReference, sourceUrl, sourceCapturedAt, evidenceSha256, notes, retroactiveReason, tax, fees, planLines);
+        sourceReference,
+        sourceUrl,
+        sourceCapturedAt,
+        evidenceSha256,
+        notes,
+        retroactiveReason,
+        tax,
+        fees,
+        planLines);
   }
 
   private interface IndexedMapper<T, R> {

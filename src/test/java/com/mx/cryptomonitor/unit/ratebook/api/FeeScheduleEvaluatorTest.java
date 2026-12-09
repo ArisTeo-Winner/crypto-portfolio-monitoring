@@ -29,21 +29,24 @@ class FeeScheduleEvaluatorTest {
   private static final LocalDate FROM = LocalDate.of(2026, 11, 29);
   private static final TaxRuleView VAT =
       new TaxRuleView(
-          TAX, 1, "TAX:VAT_ON_BROKERAGE:GENERAL:ANY:ANY", "VAT_ON_BROKERAGE", "GENERAL", "ANY",
-          "ANY", new BigDecimal("0.16"), "ON_COMMISSION", "PER_TRANSACTION",
-          LocalDate.of(2010, 1, 1), null, "LIVA art. 1");
+          TAX,
+          1,
+          "TAX:VAT_ON_BROKERAGE:GENERAL:ANY:ANY",
+          "VAT_ON_BROKERAGE",
+          "GENERAL",
+          "ANY",
+          "ANY",
+          new BigDecimal("0.16"),
+          "ON_COMMISSION",
+          "PER_TRANSACTION",
+          LocalDate.of(2010, 1, 1),
+          null,
+          "LIVA art. 1");
 
   // ── GBM: misma regla que GbmFrictionCalculator ──────────────────────────────
 
   @ParameterizedTest(name = "{0} x {1}")
-  @CsvSource({
-    "10, 154.83",
-    "3, 87.105",
-    "1, 1548.30",
-    "250, 19.99",
-    "7, 1033.333",
-    "0.5, 3999.99"
-  })
+  @CsvSource({"10, 154.83", "3, 87.105", "1, 1548.30", "250, 19.99", "7, 1033.333", "0.5, 3999.99"})
   void theGbmScheduleAsDataMatchesTheHardcodedCalculatorToTheCent(String qty, String price) {
     BigDecimal quantity = new BigDecimal(qty);
     BigDecimal unitPrice = new BigDecimal(price);
@@ -52,7 +55,8 @@ class FeeScheduleEvaluatorTest {
             .mexicanEquity(FrictionSide.BUY, quantity, unitPrice, new BigDecimal("0.0025"), null);
 
     FeeQuote quote =
-        FeeScheduleEvaluator.evaluate(gbm(), BigDecimal.ZERO, new Order(quantity, unitPrice), VAT, null);
+        FeeScheduleEvaluator.evaluate(
+            gbm(), BigDecimal.ZERO, new Order(quantity, unitPrice), VAT, null);
 
     assertThat(quote.commission()).isEqualByComparingTo(hardcoded.brokerCommission());
     assertThat(quote.vat()).isEqualByComparingTo(hardcoded.brokerIva());
@@ -91,7 +95,11 @@ class FeeScheduleEvaluatorTest {
   void theGbmTierFollowsTheThreeMonthAverage(String metric, String expectedRate) {
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            gbm(), new BigDecimal(metric), new Order(BigDecimal.ONE, new BigDecimal("1000")), VAT, null);
+            gbm(),
+            new BigDecimal(metric),
+            new Order(BigDecimal.ONE, new BigDecimal("1000")),
+            VAT,
+            null);
 
     assertThat(quote.appliedCommissionRate()).isEqualByComparingTo(expectedRate);
   }
@@ -99,7 +107,8 @@ class FeeScheduleEvaluatorTest {
   @Test
   void anUnknownMetricUsesTheFirstTierAndSaysSo() {
     FeeQuote quote =
-        FeeScheduleEvaluator.evaluate(gbm(), null, new Order(BigDecimal.ONE, new BigDecimal("1000")), VAT, null);
+        FeeScheduleEvaluator.evaluate(
+            gbm(), null, new Order(BigDecimal.ONE, new BigDecimal("1000")), VAT, null);
 
     assertThat(quote.appliedCommissionRate()).isEqualByComparingTo("0.0025");
     assertThat(quote.warnings()).contains(FeeScheduleEvaluator.TIER_METRIC_UNKNOWN);
@@ -109,7 +118,11 @@ class FeeScheduleEvaluatorTest {
   void theRatePrintedOnTheConfirmationWinsOverTheTier() {
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            gbm(), null, new Order(BigDecimal.TEN, new BigDecimal("154.83")), VAT, new BigDecimal("0.0020"));
+            gbm(),
+            null,
+            new Order(BigDecimal.TEN, new BigDecimal("154.83")),
+            VAT,
+            new BigDecimal("0.0020"));
 
     // 1548.30 x 0.0020 = 3.0966 → 3.09; IVA 3.0966 x 0.16 = 0.495456 → 0.50.
     assertThat(quote.commission()).isEqualByComparingTo("3.09");
@@ -123,7 +136,11 @@ class FeeScheduleEvaluatorTest {
   void withoutAPublishedVatRuleTheVatIsNotInvented() {
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            gbm(), BigDecimal.ZERO, new Order(BigDecimal.TEN, new BigDecimal("154.83")), null, null);
+            gbm(),
+            BigDecimal.ZERO,
+            new Order(BigDecimal.TEN, new BigDecimal("154.83")),
+            null,
+            null);
 
     assertThat(quote.commission()).isEqualByComparingTo("3.87");
     assertThat(quote.vat()).isNull();
@@ -138,7 +155,11 @@ class FeeScheduleEvaluatorTest {
     // 100 x 47.37 = 4737; 4737 x 0.0025 = 11.8425 → 11.84; IVA 11.84 x 0.16 = 1.8944 → 1.89.
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            actinver(), new BigDecimal("400000"), new Order(new BigDecimal("100"), new BigDecimal("47.37")), VAT, null);
+            actinver(),
+            new BigDecimal("400000"),
+            new Order(new BigDecimal("100"), new BigDecimal("47.37")),
+            VAT,
+            null);
 
     assertThat(quote.commission()).isEqualByComparingTo("11.84");
     assertThat(quote.vat()).isEqualByComparingTo("1.89");
@@ -156,7 +177,11 @@ class FeeScheduleEvaluatorTest {
   void ibkrTieredChargesPerShareWithMinimumAndCap(String qty, String price, String expected) {
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            ibkrTiered(), new BigDecimal("1000"), new Order(new BigDecimal(qty), new BigDecimal(price)), VAT, null);
+            ibkrTiered(),
+            new BigDecimal("1000"),
+            new Order(new BigDecimal(qty), new BigDecimal(price)),
+            VAT,
+            null);
 
     assertThat(quote.commission()).isEqualByComparingTo(expected);
     assertThat(quote.vat()).as("sin IVA mexicano fuera de México").isEqualByComparingTo("0");
@@ -184,7 +209,11 @@ class FeeScheduleEvaluatorTest {
   void bitsoChargesTheTakerRateOfTheVolumeTier() {
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            bitso("TAKER"), new BigDecimal("50000"), new Order(BigDecimal.ONE, new BigDecimal("10000")), VAT, null);
+            bitso("TAKER"),
+            new BigDecimal("50000"),
+            new Order(BigDecimal.ONE, new BigDecimal("10000")),
+            VAT,
+            null);
 
     assertThat(quote.appliedCommissionRate()).isEqualByComparingTo("0.0076");
     assertThat(quote.commission()).isEqualByComparingTo("76.00");
@@ -195,7 +224,11 @@ class FeeScheduleEvaluatorTest {
     // "Menos de 20,000" y "de 20,000 a 100,000": 20,000 exacto ya es el segundo escalón.
     FeeQuote quote =
         FeeScheduleEvaluator.evaluate(
-            bitso("MAKER"), new BigDecimal("20000"), new Order(BigDecimal.ONE, new BigDecimal("10000")), VAT, null);
+            bitso("MAKER"),
+            new BigDecimal("20000"),
+            new Order(BigDecimal.ONE, new BigDecimal("10000")),
+            VAT,
+            null);
 
     assertThat(quote.appliedCommissionRate()).isEqualByComparingTo("0.0059");
   }
@@ -205,9 +238,36 @@ class FeeScheduleEvaluatorTest {
   private static List<FeeRuleView> gbm() {
     return List.of(
         pct("GBM", "AVG_TRADED_3M", "0", true, "1000000", true, "0.0025", "TRUNCATE_2", "RAW"),
-        pct("GBM", "AVG_TRADED_3M", "1000000", false, "3000000", true, "0.0020", "TRUNCATE_2", "RAW"),
-        pct("GBM", "AVG_TRADED_3M", "3000000", false, "5000000", true, "0.0015", "TRUNCATE_2", "RAW"),
-        pct("GBM", "AVG_TRADED_3M", "5000000", false, "10000000", true, "0.00125", "TRUNCATE_2", "RAW"),
+        pct(
+            "GBM",
+            "AVG_TRADED_3M",
+            "1000000",
+            false,
+            "3000000",
+            true,
+            "0.0020",
+            "TRUNCATE_2",
+            "RAW"),
+        pct(
+            "GBM",
+            "AVG_TRADED_3M",
+            "3000000",
+            false,
+            "5000000",
+            true,
+            "0.0015",
+            "TRUNCATE_2",
+            "RAW"),
+        pct(
+            "GBM",
+            "AVG_TRADED_3M",
+            "5000000",
+            false,
+            "10000000",
+            true,
+            "0.00125",
+            "TRUNCATE_2",
+            "RAW"),
         pct("GBM", "AVG_TRADED_3M", "10000000", false, null, true, "0.0010", "TRUNCATE_2", "RAW"));
   }
 
@@ -227,9 +287,31 @@ class FeeScheduleEvaluatorTest {
     lines.add(ibkr("PRO_TIERED", "SHARES_MONTH", "3000000", null, false, "0.0015", "0.35"));
     lines.add(
         new FeeRuleView(
-            FEES, 1, "FEE:PRO_TIERED:US_EQUITY:ANY:PASS_THROUGH:ANY:ANY:NONE:-..-", "PRO_TIERED",
-            "US_EQUITY", "ANY", "PASS_THROUGH", "ANY", "ANY", "NONE", null, null, true, null, true,
-            null, null, null, null, "USD", "HALF_UP_2", false, null, FROM, null));
+            FEES,
+            1,
+            "FEE:PRO_TIERED:US_EQUITY:ANY:PASS_THROUGH:ANY:ANY:NONE:-..-",
+            "PRO_TIERED",
+            "US_EQUITY",
+            "ANY",
+            "PASS_THROUGH",
+            "ANY",
+            "ANY",
+            "NONE",
+            null,
+            null,
+            true,
+            null,
+            true,
+            null,
+            null,
+            null,
+            null,
+            "USD",
+            "HALF_UP_2",
+            false,
+            null,
+            FROM,
+            null));
     return lines;
   }
 
@@ -242,33 +324,107 @@ class FeeScheduleEvaluatorTest {
   }
 
   private static FeeRuleView pct(
-      String plan, String basis, String lower, boolean lowerInc, String upper, boolean upperInc,
-      String rate, String rounding, String vatBase) {
+      String plan,
+      String basis,
+      String lower,
+      boolean lowerInc,
+      String upper,
+      boolean upperInc,
+      String rate,
+      String rounding,
+      String vatBase) {
     return new FeeRuleView(
-        FEES, 1, "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:" + basis + ":" + lower + ".." + upper,
-        "STANDARD", "MX_BMV", "ANY", "COMMISSION_PCT", "ANY", "ANY", basis, "MXN", new BigDecimal(lower),
-        lowerInc, upper == null ? null : new BigDecimal(upper), upperInc, new BigDecimal(rate), null,
-        null, null, "MXN", rounding, true, vatBase, FROM, null);
+        FEES,
+        1,
+        "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:" + basis + ":" + lower + ".." + upper,
+        "STANDARD",
+        "MX_BMV",
+        "ANY",
+        "COMMISSION_PCT",
+        "ANY",
+        "ANY",
+        basis,
+        "MXN",
+        new BigDecimal(lower),
+        lowerInc,
+        upper == null ? null : new BigDecimal(upper),
+        upperInc,
+        new BigDecimal(rate),
+        null,
+        null,
+        null,
+        "MXN",
+        rounding,
+        true,
+        vatBase,
+        FROM,
+        null);
   }
 
   private static FeeRuleView ibkr(
-      String plan, String basis, String lower, String upper, Boolean lowerInc, String rate, String min) {
+      String plan,
+      String basis,
+      String lower,
+      String upper,
+      Boolean lowerInc,
+      String rate,
+      String min) {
     boolean tiered = !"NONE".equals(basis);
     return new FeeRuleView(
-        FEES, 1, "FEE:" + plan + ":US_EQUITY:ANY:COMMISSION_PER_SHARE:ANY:ANY:" + basis + ":" + lower,
-        plan, "US_EQUITY", "ANY", "COMMISSION_PER_SHARE", "ANY", "ANY", basis,
-        tiered ? "SHARES" : null, lower == null ? null : new BigDecimal(lower),
-        lowerInc == null || lowerInc, upper == null ? null : new BigDecimal(upper), true,
-        new BigDecimal(rate), null, new BigDecimal(min), new BigDecimal("0.01"), "USD", "HALF_UP_2",
-        false, null, FROM, null);
+        FEES,
+        1,
+        "FEE:" + plan + ":US_EQUITY:ANY:COMMISSION_PER_SHARE:ANY:ANY:" + basis + ":" + lower,
+        plan,
+        "US_EQUITY",
+        "ANY",
+        "COMMISSION_PER_SHARE",
+        "ANY",
+        "ANY",
+        basis,
+        tiered ? "SHARES" : null,
+        lower == null ? null : new BigDecimal(lower),
+        lowerInc == null || lowerInc,
+        upper == null ? null : new BigDecimal(upper),
+        true,
+        new BigDecimal(rate),
+        null,
+        new BigDecimal(min),
+        new BigDecimal("0.01"),
+        "USD",
+        "HALF_UP_2",
+        false,
+        null,
+        FROM,
+        null);
   }
 
   private static FeeRuleView crypto(
       String role, String lower, boolean lowerInc, String upper, boolean upperInc, String rate) {
     return new FeeRuleView(
-        FEES, 1, "FEE:STANDARD:CRYPTO_MXN:CRYPTO:COMMISSION_PCT:ANY:" + role + ":VOLUME_30D:" + lower,
-        "STANDARD", "CRYPTO_MXN", "CRYPTO", "COMMISSION_PCT", "ANY", role, "VOLUME_30D", "MXN",
-        new BigDecimal(lower), lowerInc, upper == null ? null : new BigDecimal(upper), upperInc,
-        new BigDecimal(rate), null, null, null, "MXN", "HALF_UP_2", false, null, FROM, null);
+        FEES,
+        1,
+        "FEE:STANDARD:CRYPTO_MXN:CRYPTO:COMMISSION_PCT:ANY:" + role + ":VOLUME_30D:" + lower,
+        "STANDARD",
+        "CRYPTO_MXN",
+        "CRYPTO",
+        "COMMISSION_PCT",
+        "ANY",
+        role,
+        "VOLUME_30D",
+        "MXN",
+        new BigDecimal(lower),
+        lowerInc,
+        upper == null ? null : new BigDecimal(upper),
+        upperInc,
+        new BigDecimal(rate),
+        null,
+        null,
+        null,
+        "MXN",
+        "HALF_UP_2",
+        false,
+        null,
+        FROM,
+        null);
   }
 }

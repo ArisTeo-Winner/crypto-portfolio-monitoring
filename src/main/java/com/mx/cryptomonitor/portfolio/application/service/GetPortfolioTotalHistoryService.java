@@ -535,11 +535,11 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   }
 
   /**
-   * Tipos de cambio de una petición para llevar series de precios a la base (ADR-0044 D2): una
-   * sola lectura del rango, compartida por todos los activos. Los días anteriores a hoy usan su
-   * FIX (en fin de semana o festivo, el anterior); hoy usa el tipo de cambio de hoy, el mismo de
-   * la tarjeta de balance, para que el último punto cuadre con ella. Una serie que ya está en la
-   * base no se toca.
+   * Tipos de cambio de una petición para llevar series de precios a la base (ADR-0044 D2): una sola
+   * lectura del rango, compartida por todos los activos. Los días anteriores a hoy usan su FIX (en
+   * fin de semana o festivo, el anterior); hoy usa el tipo de cambio de hoy, el mismo de la tarjeta
+   * de balance, para que el último punto cuadre con ella. Una serie que ya está en la base no se
+   * toca.
    */
   private final class FxToBase {
 

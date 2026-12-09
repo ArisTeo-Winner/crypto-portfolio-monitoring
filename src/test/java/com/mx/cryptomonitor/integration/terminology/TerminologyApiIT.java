@@ -124,9 +124,11 @@ class TerminologyApiIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.version").value("1.2.0"))
             .andExpect(jsonPath("$.terms.length()").value(11))
-            .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].label").value("Ganancia no realizada"))
+            .andExpect(
+                jsonPath("$.terms['fin.pnl.unrealized'].label").value("Ganancia no realizada"))
             .andExpect(jsonPath("$.terms['fin.fixedIncome.government'].label").value("CETES"))
-            .andExpect(jsonPath("$.terms['fin.fixedIncome.government'].resolvedFrom.region").value("MX"))
+            .andExpect(
+                jsonPath("$.terms['fin.fixedIncome.government'].resolvedFrom.region").value("MX"))
             .andExpect(jsonPath("$.terms['fin.shares'].label").value("Títulos"))
             .andExpect(header().exists("ETag"))
             .andReturn()
@@ -136,10 +138,10 @@ class TerminologyApiIT {
     mockMvc.perform(get(ES_MX).header("If-None-Match", etag)).andExpect(status().isNotModified());
 
     mockMvc
-        .perform(
-            get("/api/v1/terminology?locale=es&region=AR&domain=portfolio&assetClass=crypto"))
+        .perform(get("/api/v1/terminology?locale=es&region=AR&domain=portfolio&assetClass=crypto"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.terms['fin.fixedIncome.government'].label").value("Bonos gubernamentales"))
+        .andExpect(
+            jsonPath("$.terms['fin.fixedIncome.government'].label").value("Bonos gubernamentales"))
         .andExpect(jsonPath("$.terms['fin.shares'].label").value("Unidades"))
         .andExpect(jsonPath("$.terms['fin.shares'].resolvedFrom.assetClass").value("crypto"));
 

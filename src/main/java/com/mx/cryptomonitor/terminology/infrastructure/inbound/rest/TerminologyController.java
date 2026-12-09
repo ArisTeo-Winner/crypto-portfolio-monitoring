@@ -70,7 +70,10 @@ public class TerminologyController {
         in = ParameterIn.QUERY,
         required = true,
         description = "Idioma; la región va aparte, nunca es-MX",
-        schema = @Schema(type = "string", allowableValues = {"es", "en"})),
+        schema =
+            @Schema(
+                type = "string",
+                allowableValues = {"es", "en"})),
     @Parameter(
         name = "domain",
         in = ParameterIn.QUERY,
@@ -96,7 +99,11 @@ public class TerminologyController {
         name = "level",
         in = ParameterIn.QUERY,
         description = "En v1 solo default",
-        schema = @Schema(type = "string", allowableValues = {"default"}, defaultValue = "default")),
+        schema =
+            @Schema(
+                type = "string",
+                allowableValues = {"default"},
+                defaultValue = "default")),
     @Parameter(name = "If-None-Match", in = ParameterIn.HEADER, schema = @Schema(type = "string"))
   })
   @ApiResponses({
@@ -105,9 +112,14 @@ public class TerminologyController {
         description = "Paquete de términos del contexto",
         headers = {
           @Header(name = "ETag", description = "\"tv-{version}-{hash}\""),
-          @Header(name = "Cache-Control", description = "max-age=300, public, stale-while-revalidate=86400")
+          @Header(
+              name = "Cache-Control",
+              description = "max-age=300, public, stale-while-revalidate=86400")
         }),
-    @ApiResponse(responseCode = "304", description = "ETag vigente; sin cuerpo", content = @Content),
+    @ApiResponse(
+        responseCode = "304",
+        description = "ETag vigente; sin cuerpo",
+        content = @Content),
     @ApiResponse(
         responseCode = "400",
         description = "TERMINOLOGY_INVALID_CONTEXT",
@@ -147,7 +159,10 @@ public class TerminologyController {
         responseCode = "200",
         description = "Concepto completo",
         headers = @Header(name = "ETag", description = "\"tc-{conceptVersion}-{hash}\"")),
-    @ApiResponse(responseCode = "304", description = "ETag vigente; sin cuerpo", content = @Content),
+    @ApiResponse(
+        responseCode = "304",
+        description = "ETag vigente; sin cuerpo",
+        content = @Content),
     @ApiResponse(
         responseCode = "400",
         description = "TERMINOLOGY_INVALID_CONCEPT_ID",
@@ -178,7 +193,8 @@ public class TerminologyController {
       @Parameter(
               description = "ID estable del concepto",
               example = "fin.pnl.unrealized",
-              schema = @Schema(type = "string", pattern = "^fin(\\.[a-z][A-Za-z]*)+$", maxLength = 100))
+              schema =
+                  @Schema(type = "string", pattern = "^fin(\\.[a-z][A-Za-z]*)+$", maxLength = 100))
           @PathVariable
           String conceptId,
       HttpServletRequest request) {

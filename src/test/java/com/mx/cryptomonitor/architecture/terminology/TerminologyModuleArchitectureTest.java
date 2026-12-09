@@ -111,7 +111,8 @@ class TerminologyModuleArchitectureTest {
 
   /**
    * ADR-0050 D4.2: la terminología no conoce ningún otro módulo de la aplicación, ni los de hoy ni
-   * los que nazcan después (p. ej. {@code filings}); solo la infraestructura común de {@code shared}.
+   * los que nazcan después (p. ej. {@code filings}); solo la infraestructura común de {@code
+   * shared}.
    */
   @ArchTest
   static final ArchRule terminology_depends_only_on_itself_and_shared =

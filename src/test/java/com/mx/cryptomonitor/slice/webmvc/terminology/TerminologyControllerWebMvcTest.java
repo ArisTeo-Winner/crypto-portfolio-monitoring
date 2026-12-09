@@ -75,8 +75,13 @@ class TerminologyControllerWebMvcTest {
         .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].status").value("approved"))
         .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].replacedBy").isEmpty())
         .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].resolvedFrom.region").isEmpty())
-        .andExpect(header().string("ETag", org.hamcrest.Matchers.matchesPattern("^\"tv-1\\.1\\.0-[0-9a-f]{16}\"$")))
-        .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("max-age=300")))
+        .andExpect(
+            header()
+                .string(
+                    "ETag",
+                    org.hamcrest.Matchers.matchesPattern("^\"tv-1\\.1\\.0-[0-9a-f]{16}\"$")))
+        .andExpect(
+            header().string("Cache-Control", org.hamcrest.Matchers.containsString("max-age=300")))
         .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("public")))
         .andExpect(
             header()

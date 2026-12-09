@@ -89,7 +89,8 @@ class TermResolverTest {
   @Test
   @DisplayName("Sin variante en el idioma pedido cae a inglés y lo marca como faltante")
   void fallsBackToEnglish() {
-    Concept concept = concept("fin.portfolio", variant(TermLocale.EN, null, null, "Portfolio", "All."));
+    Concept concept =
+        concept("fin.portfolio", variant(TermLocale.EN, null, null, "Portfolio", "All."));
 
     ResolvedTerm resolved =
         TermResolver.resolve(concept, context(TermLocale.ES, "MX", null), List.of()).orElseThrow();
@@ -109,7 +110,8 @@ class TermResolverTest {
   }
 
   @Test
-  @DisplayName("Una variante con término prohibido se descarta, sin distinguir acentos ni mayúsculas")
+  @DisplayName(
+      "Una variante con término prohibido se descarta, sin distinguir acentos ni mayúsculas")
   void forbiddenVariantIsSkipped() {
     Concept concept =
         concept(
@@ -118,7 +120,11 @@ class TermResolverTest {
             variant(TermLocale.ES, null, null, "Total invertido", "Def."));
     ForbiddenTerm forbidden =
         new ForbiddenTerm(
-            TermLocale.ES, "MX", "fin.invested.cumulative", "costo basico", ForbiddenScope.ALL_TEXT);
+            TermLocale.ES,
+            "MX",
+            "fin.invested.cumulative",
+            "costo basico",
+            ForbiddenScope.ALL_TEXT);
 
     assertThat(label(concept, context(TermLocale.ES, "MX", null), forbidden))
         .isEqualTo("Total invertido");
@@ -133,10 +139,12 @@ class TermResolverTest {
         new ForbiddenTerm(
             TermLocale.ES, "MX", "fin.costBasis.open", "costo base", ForbiddenScope.ALL_TEXT);
 
-    assertThat(TermResolver.resolve(concept, context(TermLocale.ES, "AR", null), List.of(forbidden)))
+    assertThat(
+            TermResolver.resolve(concept, context(TermLocale.ES, "AR", null), List.of(forbidden)))
         .isPresent();
     // En MX la única variante en español queda prohibida y no hay inglés: no se sirve.
-    assertThat(TermResolver.resolve(concept, context(TermLocale.ES, "MX", null), List.of(forbidden)))
+    assertThat(
+            TermResolver.resolve(concept, context(TermLocale.ES, "MX", null), List.of(forbidden)))
         .isEmpty();
   }
 
@@ -166,12 +174,16 @@ class TermResolverTest {
     ForbiddenTerm forbidden =
         new ForbiddenTerm(TermLocale.ES, null, null, "wallet", ForbiddenScope.ALL_TEXT);
 
-    assertThat(forbidden.foundIn(variant(TermLocale.ES, null, null, "Wallets2go", "Def."))).isFalse();
+    assertThat(forbidden.foundIn(variant(TermLocale.ES, null, null, "Wallets2go", "Def.")))
+        .isFalse();
     assertThat(forbidden.foundIn(variant(TermLocale.ES, null, null, "Tu Wallet", "Def."))).isTrue();
   }
 
   private static String label(Concept concept, TermContext context, ForbiddenTerm... forbidden) {
-    return TermResolver.resolve(concept, context, List.of(forbidden)).orElseThrow().variant().label();
+    return TermResolver.resolve(concept, context, List.of(forbidden))
+        .orElseThrow()
+        .variant()
+        .label();
   }
 
   private static TermContext context(TermLocale locale, String region, TermAssetClass assetClass) {
@@ -184,7 +196,11 @@ class TermResolverTest {
   }
 
   private static ConceptVariant variant(
-      TermLocale locale, String region, TermAssetClass assetClass, String label, String definition) {
+      TermLocale locale,
+      String region,
+      TermAssetClass assetClass,
+      String label,
+      String definition) {
     return new ConceptVariant(locale, region, assetClass, null, null, label, label, definition);
   }
 }

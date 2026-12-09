@@ -107,7 +107,8 @@ class TransactionServiceTest {
             eventPublisher,
             dividendReconciliationUseCase,
             org.mockito.Mockito.mock(
-                com.mx.cryptomonitor.transaction.application.service.RatebookFrictionService.class));
+                com.mx.cryptomonitor.transaction.application.service.RatebookFrictionService
+                    .class));
     lenient()
         .when(assetCatalogQueryPort.findNameBySymbol(anyString()))
         .thenReturn(Optional.empty());

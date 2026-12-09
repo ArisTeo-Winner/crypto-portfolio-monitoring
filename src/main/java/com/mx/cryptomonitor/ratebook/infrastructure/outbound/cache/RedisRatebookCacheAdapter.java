@@ -8,12 +8,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import tools.jackson.databind.ObjectMapper;
 import com.mx.cryptomonitor.ratebook.api.RatebookKind;
 import com.mx.cryptomonitor.ratebook.application.port.out.RatebookSharedCachePort;
 import com.mx.cryptomonitor.ratebook.domain.model.PublishedSnapshot;
 
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Caché del tarifario en Redis (ADR-0047 D7), con el prefijo propio {@code ratebook:*}. Las llaves
@@ -46,7 +46,8 @@ public class RedisRatebookCacheAdapter implements RatebookSharedCachePort {
       if (value == null) {
         return Optional.empty();
       }
-      return Optional.of(NONE.equals(value) ? Optional.empty() : Optional.of(UUID.fromString(value)));
+      return Optional.of(
+          NONE.equals(value) ? Optional.empty() : Optional.of(UUID.fromString(value)));
     } catch (RuntimeException ex) {
       warn("leer el puntero", ex);
       return Optional.empty();
@@ -80,7 +81,9 @@ public class RedisRatebookCacheAdapter implements RatebookSharedCachePort {
   public Optional<PublishedSnapshot> snapshot(UUID publicationId) {
     try {
       String value = redis.opsForValue().get(snapshotKey(publicationId));
-      return value == null ? Optional.empty() : Optional.of(json.readValue(value, PublishedSnapshot.class));
+      return value == null
+          ? Optional.empty()
+          : Optional.of(json.readValue(value, PublishedSnapshot.class));
     } catch (Exception ex) {
       warn("leer una versión", ex);
       return Optional.empty();
@@ -91,7 +94,9 @@ public class RedisRatebookCacheAdapter implements RatebookSharedCachePort {
   public void putSnapshot(PublishedSnapshot snapshot) {
     try {
       // Sin vencimiento: una versión publicada no cambia nunca.
-      redis.opsForValue().set(snapshotKey(snapshot.publicationId()), json.writeValueAsString(snapshot));
+      redis
+          .opsForValue()
+          .set(snapshotKey(snapshot.publicationId()), json.writeValueAsString(snapshot));
     } catch (Exception ex) {
       warn("guardar una versión", ex);
     }
@@ -106,6 +111,7 @@ public class RedisRatebookCacheAdapter implements RatebookSharedCachePort {
   }
 
   private static void warn(String action, Exception ex) {
-    log.warn("Caché Redis del tarifario no disponible al {}: {}", action, ex.getClass().getSimpleName());
+    log.warn(
+        "Caché Redis del tarifario no disponible al {}: {}", action, ex.getClass().getSimpleName());
   }
 }

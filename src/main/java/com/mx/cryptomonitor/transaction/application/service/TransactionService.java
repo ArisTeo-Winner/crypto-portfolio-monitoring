@@ -175,8 +175,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
 
   /**
    * Total liquidado capturado en el alta (ADR-0045 D1): se guarda como neto {@code USER_ENTERED} y
-   * se recalcula lo que depende del costo. Una repetición idempotente que ya lo tiene no lo vuelve a
-   * aplicar.
+   * se recalcula lo que depende del costo. Una repetición idempotente que ya lo tiene no lo vuelve
+   * a aplicar.
    */
   private void applyManualSettlement(
       UUID userId, TransactionResponse response, BigDecimal settledAmount) {
@@ -281,9 +281,9 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   }
 
   /**
-   * ADR-0045 D6. Un total liquidado en el request se usa. Sin él, el neto guardado se conserva si la
-   * edición no tocó cantidad, precio ni comisión, y se borra si los tocó: un monto del comprobante
-   * que ya no corresponde a la operación no se conserva.
+   * ADR-0045 D6. Un total liquidado en el request se usa. Sin él, el neto guardado se conserva si
+   * la edición no tocó cantidad, precio ni comisión, y se borra si los tocó: un monto del
+   * comprobante que ya no corresponde a la operación no se conserva.
    */
   private static void applySettlementOnUpdate(
       Transaction transaction,
@@ -412,7 +412,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     FrictionSide side = request.buy() ? FrictionSide.BUY : FrictionSide.SELL;
     RatebookFrictionService.PricedFriction priced =
         switch (request.brokerKind()) {
-          // ADR-0047 F2: tarifa publicada y escalón del usuario; manda la tasa del comprobante (F0).
+            // ADR-0047 F2: tarifa publicada y escalón del usuario; manda la tasa del comprobante
+            // (F0).
           case GBM_MX_EQUITY -> ratebookFriction.priceGbmMexicanEquity(
               userId,
               side,
@@ -422,7 +423,7 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
               request.netAmount(),
               request.exchange(),
               request.transactionDate());
-          // DriveWealth imprime cada cargo: se leen del comprobante, no se calculan.
+            // DriveWealth imprime cada cargo: se leen del comprobante, no se calculan.
           case DRIVEWEALTH -> new RatebookFrictionService.PricedFriction(
               frictionCalculator.calculate(
                   BrokerTicket.driveWealth(
@@ -775,7 +776,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     BigDecimal netAmount = null;
     String amountLabel = null;
 
-    // ADR-0045 D2: el neto mostrado es el efectivo de la operación, con la misma regla que el costo.
+    // ADR-0045 D2: el neto mostrado es el efectivo de la operación, con la misma regla que el
+    // costo.
     if ("BUY".equalsIgnoreCase(transaction.getTransactionType())) {
       netAmount = transaction.settledCash();
       amountLabel = "Total Spent";

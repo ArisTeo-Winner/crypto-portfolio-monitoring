@@ -8,9 +8,9 @@ import java.math.BigDecimal;
  * cargos; el manual la comisión, el IVA y otros cargos capturados.
  *
  * @param reportedTotal total del comprobante para validar el cálculo; null = sin validar
- * @param commissionRate tasa de comisión impresa en el comprobante, como fracción (0.0025 = 0.25 %);
- *     null = la tasa configurada. GBM cobra por escalones según lo operado (ADR-0047 F0): la del
- *     comprobante es la que de verdad se cobró
+ * @param commissionRate tasa de comisión impresa en el comprobante, como fracción (0.0025 = 0.25
+ *     %); null = la tasa configurada. GBM cobra por escalones según lo operado (ADR-0047 F0): la
+ *     del comprobante es la que de verdad se cobró
  */
 public record BrokerTicket(
     TicketKind kind,

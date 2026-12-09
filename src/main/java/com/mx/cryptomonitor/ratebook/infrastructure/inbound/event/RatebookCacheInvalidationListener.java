@@ -11,8 +11,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Invalida el puntero de versión vigente al publicar o retirar (ADR-0047 D7). Escucha por el outbox
- * (D0, Regla 3): si falla, la entrega queda pendiente y se reintenta. Repetirla no hace daño: borrar
- * una llave dos veces es lo mismo que una.
+ * (D0, Regla 3): si falla, la entrega queda pendiente y se reintenta. Repetirla no hace daño:
+ * borrar una llave dos veces es lo mismo que una.
  */
 @Component
 @RequiredArgsConstructor

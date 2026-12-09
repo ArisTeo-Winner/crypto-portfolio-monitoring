@@ -26,7 +26,8 @@ import com.mx.cryptomonitor.terminology.domain.model.TermLocale;
 @Component
 public class TerminologyContextParser {
 
-  private static final Set<String> ALLOWED = Set.of("locale", "region", "domain", "assetClass", "level");
+  private static final Set<String> ALLOWED =
+      Set.of("locale", "region", "domain", "assetClass", "level");
   private static final Pattern SAFE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,39}$");
   private static final Pattern REGION = Pattern.compile("^[A-Z]{2}$");
   private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
@@ -56,7 +57,13 @@ public class TerminologyContextParser {
             TermDomain::fromWire,
             "domain debe ser portfolio, transactions o reporting",
             errors);
-    String region = optional(parameters, "region", this::region, "region debe ser un código ISO-3166 alfa-2 en mayúsculas", errors);
+    String region =
+        optional(
+            parameters,
+            "region",
+            this::region,
+            "region debe ser un código ISO-3166 alfa-2 en mayúsculas",
+            errors);
     TermAssetClass assetClass =
         optional(
             parameters,

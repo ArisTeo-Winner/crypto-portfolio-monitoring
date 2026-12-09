@@ -50,6 +50,7 @@ public class RateUsageProjection {
             RateUsageEntity::increment,
             () ->
                 usage.save(
-                    RateUsageEntity.first(event.publicationId(), event.ruleKey(), event.appliedOn())));
+                    RateUsageEntity.first(
+                        event.publicationId(), event.ruleKey(), event.appliedOn())));
   }
 }

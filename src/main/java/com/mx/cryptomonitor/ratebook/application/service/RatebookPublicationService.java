@@ -39,8 +39,8 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Publicación administrada del tarifario (ADR-0047 D3–D5). Publicar cierra la versión vigente,
- * activa la nueva y deja en el outbox, en la misma transacción, el evento y la auditoría (D0,
- * Regla 3): si algo falla, no queda nada a medias.
+ * activa la nueva y deja en el outbox, en la misma transacción, el evento y la auditoría (D0, Regla
+ * 3): si algo falla, no queda nada a medias.
  */
 @Service
 @Slf4j
@@ -64,7 +64,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
       RatebookAuditPort audit,
       ApplicationEventPublisher events,
       Clock clock,
-      @Value("${ratebook.publication.require-second-approver:false}") boolean requireSecondApprover) {
+      @Value("${ratebook.publication.require-second-approver:false}")
+          boolean requireSecondApprover) {
     this.publications = publications;
     this.usage = usage;
     this.sources = sources;
@@ -87,7 +88,10 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
             .findFirst()
             .map(RatebookViews::toEntry)
             .orElse(null),
-        all.stream().filter(p -> p.getStatus() == Status.DRAFT).map(RatebookViews::toEntry).toList(),
+        all.stream()
+            .filter(p -> p.getStatus() == Status.DRAFT)
+            .map(RatebookViews::toEntry)
+            .toList(),
         all.stream()
             .filter(p -> p.getStatus() != Status.DRAFT && p.getStatus() != Status.PUBLISHED)
             .map(RatebookViews::toEntry)
@@ -115,7 +119,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
         publications.saveAndFlush(
             RatebookPublicationEntity.draft(
                 kind, scope, version, effective, actor, clock.instant(), idempotencyKey));
-    audit.record(Action.DRAFT_CREATED, actor, describe(publication) + " creada; " + lines(publication));
+    audit.record(
+        Action.DRAFT_CREATED, actor, describe(publication) + " creada; " + lines(publication));
     return new RatebookCommandResult<>(view(publication), false);
   }
 
@@ -134,13 +139,15 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
       long expectedVersion,
       RatebookDraft draft,
       UUID actor) {
-    RatebookPublicationEntity publication = loadForChange(kind, scope, publicationId, expectedVersion);
+    RatebookPublicationEntity publication =
+        loadForChange(kind, scope, publicationId, expectedVersion);
     Optional<RatebookPublicationEntity> current = current(kind, scope);
     RatebookDraft effective = withCurrentLinesIfEmpty(draft, current);
     validate(kind, scope, effective, current);
     publication.reviseDraft(effective);
     publications.saveAndFlush(publication);
-    audit.record(Action.DRAFT_UPDATED, actor, describe(publication) + " editada; " + lines(publication));
+    audit.record(
+        Action.DRAFT_UPDATED, actor, describe(publication) + " editada; " + lines(publication));
     return view(publication);
   }
 
@@ -148,7 +155,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
   @Transactional
   public RatebookPublicationResponse publish(
       RatebookKind kind, String scope, UUID publicationId, long expectedVersion, UUID actor) {
-    RatebookPublicationEntity publication = loadForChange(kind, scope, publicationId, expectedVersion);
+    RatebookPublicationEntity publication =
+        loadForChange(kind, scope, publicationId, expectedVersion);
     if (requireSecondApprover && publication.getCreatedBy().equals(actor)) {
       throw new RatebookApprovalRequiredException(
           "Con cuatro ojos activo, otro administrador debe publicar este borrador");
@@ -203,7 +211,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
       String reason,
       UUID actor) {
     RatebookRules.validateReason(reason);
-    RatebookPublicationEntity publication = loadForChange(kind, scope, publicationId, expectedVersion);
+    RatebookPublicationEntity publication =
+        loadForChange(kind, scope, publicationId, expectedVersion);
     publication.withdraw(actor, clock.instant(), reason);
     publications.saveAndFlush(publication);
     events.publishEvent(
@@ -223,7 +232,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
   @Transactional
   public void discardDraft(
       RatebookKind kind, String scope, UUID publicationId, long expectedVersion, UUID actor) {
-    RatebookPublicationEntity publication = loadForChange(kind, scope, publicationId, expectedVersion);
+    RatebookPublicationEntity publication =
+        loadForChange(kind, scope, publicationId, expectedVersion);
     publication.discard(actor, clock.instant());
     publications.saveAndFlush(publication);
     audit.record(Action.DRAFT_DISCARDED, actor, describe(publication) + " descartada");
@@ -241,7 +251,8 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
     return diff;
   }
 
-  private RatebookDiff diffAgainst(Optional<RatebookPublicationEntity> current, RatebookDraft draft) {
+  private RatebookDiff diffAgainst(
+      Optional<RatebookPublicationEntity> current, RatebookDraft draft) {
     return RatebookDiff.between(
         current.map(RatebookPublicationEntity::getTaxRules).orElse(List.of()),
         current.map(RatebookPublicationEntity::getFeeRules).orElse(List.of()),
@@ -321,7 +332,12 @@ public class RatebookPublicationService implements RatebookAdminUseCase {
         .orElseThrow(
             () ->
                 new RatebookNotFoundException(
-                    "No existe la publicación " + publicationId + " en " + kind.path() + "/" + scope));
+                    "No existe la publicación "
+                        + publicationId
+                        + " en "
+                        + kind.path()
+                        + "/"
+                        + scope));
   }
 
   private LocalDate today() {

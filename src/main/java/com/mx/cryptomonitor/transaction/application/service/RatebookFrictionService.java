@@ -61,13 +61,28 @@ public class RatebookFrictionService {
     String sideCode = side == FrictionSide.SELL ? "SELL" : "BUY";
     Optional<PricedQuote> priced =
         quotes
-            .quote(request(userId, marketOf(exchange), sideCode, quantity, unitPrice, tradeDate, confirmationRate))
+            .quote(
+                request(
+                    userId,
+                    marketOf(exchange),
+                    sideCode,
+                    quantity,
+                    unitPrice,
+                    tradeDate,
+                    confirmationRate))
             // GBM cobra igual en el SIC: si la versión publicada no lo separa, vale la de la BMV.
             .or(
                 () ->
                     "MX_SIC".equals(marketOf(exchange))
                         ? quotes.quote(
-                            request(userId, "MX_BMV", sideCode, quantity, unitPrice, tradeDate, confirmationRate))
+                            request(
+                                userId,
+                                "MX_BMV",
+                                sideCode,
+                                quantity,
+                                unitPrice,
+                                tradeDate,
+                                confirmationRate))
                         : Optional.empty());
     if (priced.isEmpty() || priced.get().quote().vat() == null) {
       log.warn(
@@ -98,8 +113,8 @@ public class RatebookFrictionService {
   }
 
   /**
-   * Tope de la tasa del IVA capturado a mano en una fecha: la tasa general publicada o, sin ella, el
-   * tope legal de {@link ManualIvaPolicy}.
+   * Tope de la tasa del IVA capturado a mano en una fecha: la tasa general publicada o, sin ella,
+   * el tope legal de {@link ManualIvaPolicy}.
    */
   public BigDecimal maxVatRate(OffsetDateTime transactionDate) {
     LocalDate date = businessDate(transactionDate);
@@ -107,7 +122,8 @@ public class RatebookFrictionService {
         .generalVatRate(date)
         .orElseGet(
             () -> {
-              log.warn("Sin regla de IVA publicada al {}: el tope del IVA es el legal general", date);
+              log.warn(
+                  "Sin regla de IVA publicada al {}: el tope del IVA es el legal general", date);
               return ManualIvaPolicy.MAX_IVA_RATE;
             });
   }
@@ -139,11 +155,23 @@ public class RatebookFrictionService {
       LocalDate tradeDate,
       BigDecimal confirmationRate) {
     return new QuoteRequest(
-        userId, GBM, null, market, "STOCK", side, "ANY", quantity, unitPrice, tradeDate, confirmationRate);
+        userId,
+        GBM,
+        null,
+        market,
+        "STOCK",
+        side,
+        "ANY",
+        quantity,
+        unitPrice,
+        tradeDate,
+        confirmationRate);
   }
 
   private static String marketOf(String exchange) {
-    return exchange != null && exchange.toUpperCase(Locale.ROOT).contains("SIC") ? "MX_SIC" : "MX_BMV";
+    return exchange != null && exchange.toUpperCase(Locale.ROOT).contains("SIC")
+        ? "MX_SIC"
+        : "MX_BMV";
   }
 
   static LocalDate businessDate(OffsetDateTime transactionDate) {

@@ -52,13 +52,24 @@ class RatebookFrictionServiceTest {
   private static final UUID FEES = UUID.fromString("a0470000-0000-4000-8000-000000000003");
   private static final UUID TAX = UUID.fromString("a0470000-0000-4000-8000-000000000001");
   private static final LocalDate FROM = LocalDate.of(2026, 11, 29);
-  private static final OffsetDateTime TRADE = OffsetDateTime.of(2026, 12, 3, 16, 0, 0, 0, ZoneOffset.UTC);
+  private static final OffsetDateTime TRADE =
+      OffsetDateTime.of(2026, 12, 3, 16, 0, 0, 0, ZoneOffset.UTC);
   private static final LocalDate TRADE_DAY = LocalDate.of(2026, 12, 3);
   private static final TaxRuleView VAT =
       new TaxRuleView(
-          TAX, 1, "TAX:VAT_ON_BROKERAGE:GENERAL:ANY:ANY", "VAT_ON_BROKERAGE", "GENERAL", "ANY",
-          "ANY", new BigDecimal("0.16"), "ON_COMMISSION", "PER_TRANSACTION",
-          LocalDate.of(2010, 1, 1), null, "LIVA art. 1");
+          TAX,
+          1,
+          "TAX:VAT_ON_BROKERAGE:GENERAL:ANY:ANY",
+          "VAT_ON_BROKERAGE",
+          "GENERAL",
+          "ANY",
+          "ANY",
+          new BigDecimal("0.16"),
+          "ON_COMMISSION",
+          "PER_TRANSACTION",
+          LocalDate.of(2010, 1, 1),
+          null,
+          "LIVA art. 1");
 
   @Mock private RateQueryPort rates;
   @Mock private TierMetricService tiers;
@@ -69,13 +80,16 @@ class RatebookFrictionServiceTest {
   // Una tasa configurada distinta para distinguir el respaldo del tarifario.
   private final GbmFrictionCalculator calculator =
       new GbmFrictionCalculator(
-          new FrictionRates(new BigDecimal("0.0030"), new BigDecimal("0.16"), new BigDecimal("0.05")));
+          new FrictionRates(
+              new BigDecimal("0.0030"), new BigDecimal("0.16"), new BigDecimal("0.05")));
 
   @BeforeEach
   void setUp() {
     quotes = new BrokerFeeQuoteService(rates, tiers);
     service = new RatebookFrictionService(quotes, calculator, stamps);
-    lenient().when(rates.resolveBroker(anyString())).thenAnswer(inv -> Optional.of(inv.getArgument(0)));
+    lenient()
+        .when(rates.resolveBroker(anyString()))
+        .thenAnswer(inv -> Optional.of(inv.getArgument(0)));
     lenient()
         .when(rates.plans("GBM"))
         .thenReturn(List.of(new PlanView("STANDARD", "GBM Trading MX", "MX_RESIDENTS_ONLY")));
@@ -89,7 +103,14 @@ class RatebookFrictionServiceTest {
 
     PricedFriction priced =
         service.priceGbmMexicanEquity(
-            USER, FrictionSide.BUY, BigDecimal.TEN, new BigDecimal("154.83"), null, null, "BMV", TRADE);
+            USER,
+            FrictionSide.BUY,
+            BigDecimal.TEN,
+            new BigDecimal("154.83"),
+            null,
+            null,
+            "BMV",
+            TRADE);
 
     // 1548.30 x 0.20 % = 3.0966 → 3.09; IVA 3.0966 x 16 % = 0.495456 → 0.50.
     assertThat(priced.breakdown().brokerCommission()).isEqualByComparingTo("3.09");
@@ -101,7 +122,9 @@ class RatebookFrictionServiceTest {
     assertThat(stamp.feePublicationId()).isEqualTo(FEES);
     assertThat(stamp.taxPublicationId()).isEqualTo(TAX);
     assertThat(stamp.appliedOn()).isEqualTo(TRADE_DAY);
-    assertThat(stamp.rules()).extracting(RateStamp.AppliedRule::publicationId).containsExactly(FEES, TAX);
+    assertThat(stamp.rules())
+        .extracting(RateStamp.AppliedRule::publicationId)
+        .containsExactly(FEES, TAX);
   }
 
   @Test
@@ -124,20 +147,31 @@ class RatebookFrictionServiceTest {
     assertThat(priced.breakdown().brokerCommission()).isEqualByComparingTo("3.09");
     assertThat(priced.breakdown().reviewStatus().name()).isEqualTo("OK");
     assertThat(priced.stamp().feePublicationId()).as("la tasa vino del comprobante").isNull();
-    assertThat(priced.stamp().rules()).extracting(RateStamp.AppliedRule::publicationId).containsExactly(TAX);
+    assertThat(priced.stamp().rules())
+        .extracting(RateStamp.AppliedRule::publicationId)
+        .containsExactly(TAX);
   }
 
   @Test
   void withoutAPublishedScheduleTheConfiguredRatesStillApply() {
-    when(rates.feeSchedule(eq("GBM"), eq("STANDARD"), anyString(), anyString(), anyString(), anyString(), any()))
+    when(rates.feeSchedule(
+            eq("GBM"), eq("STANDARD"), anyString(), anyString(), anyString(), anyString(), any()))
         .thenReturn(List.of());
 
     PricedFriction priced =
         service.priceGbmMexicanEquity(
-            USER, FrictionSide.BUY, BigDecimal.TEN, new BigDecimal("154.83"), null, null, "BMV", TRADE);
+            USER,
+            FrictionSide.BUY,
+            BigDecimal.TEN,
+            new BigDecimal("154.83"),
+            null,
+            null,
+            "BMV",
+            TRADE);
 
     FrictionBreakdown legacy =
-        calculator.mexicanEquity(FrictionSide.BUY, BigDecimal.TEN, new BigDecimal("154.83"), null, null);
+        calculator.mexicanEquity(
+            FrictionSide.BUY, BigDecimal.TEN, new BigDecimal("154.83"), null, null);
     assertThat(priced.breakdown()).isEqualTo(legacy);
     assertThat(priced.stamp()).as("nada salió del tarifario ni del comprobante").isNull();
   }
@@ -145,11 +179,19 @@ class RatebookFrictionServiceTest {
   @Test
   void aSicTradeUsesTheBmvScheduleWhenTheVersionDoesNotSeparateThem() {
     publishGbm();
-    when(tiers.metric(any(), anyString(), anyString(), anyString(), any())).thenReturn(Optional.empty());
+    when(tiers.metric(any(), anyString(), anyString(), anyString(), any()))
+        .thenReturn(Optional.empty());
 
     PricedFriction priced =
         service.priceGbmMexicanEquity(
-            USER, FrictionSide.SELL, BigDecimal.ONE, new BigDecimal("1000"), null, null, "SIC", TRADE);
+            USER,
+            FrictionSide.SELL,
+            BigDecimal.ONE,
+            new BigDecimal("1000"),
+            null,
+            null,
+            "SIC",
+            TRADE);
 
     assertThat(priced.stamp().feePublicationId()).isEqualTo(FEES);
     verify(rates).feeSchedule("GBM", "STANDARD", "MX_SIC", "STOCK", "SELL", "ANY", TRADE_DAY);
@@ -179,7 +221,15 @@ class RatebookFrictionServiceTest {
         quotes.quote(
             USER,
             new FeeQuoteQuery(
-                "IBKR", null, "US_EQUITY", null, "BUY", null, BigDecimal.TEN, BigDecimal.TEN, TRADE_DAY));
+                "IBKR",
+                null,
+                "US_EQUITY",
+                null,
+                "BUY",
+                null,
+                BigDecimal.TEN,
+                BigDecimal.TEN,
+                TRADE_DAY));
 
     assertThat(response.available()).isFalse();
     assertThat(response.reason()).isEqualTo("PLAN_REQUIRED");
@@ -187,7 +237,8 @@ class RatebookFrictionServiceTest {
   }
 
   private void publishGbm() {
-    when(rates.feeSchedule(eq("GBM"), eq("STANDARD"), anyString(), anyString(), anyString(), anyString(), any()))
+    when(rates.feeSchedule(
+            eq("GBM"), eq("STANDARD"), anyString(), anyString(), anyString(), anyString(), any()))
         .thenAnswer(inv -> "MX_BMV".equals(inv.getArgument(2)) ? gbm() : List.of());
     when(rates.taxRule("MX", "VAT_ON_BROKERAGE", "GENERAL", "ANY", "ANY", TRADE_DAY))
         .thenReturn(Optional.of(VAT));
@@ -202,9 +253,30 @@ class RatebookFrictionServiceTest {
 
   private static FeeRuleView tier(String lower, boolean lowerInc, String upper, String rate) {
     return new FeeRuleView(
-        FEES, 1, "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:AVG_TRADED_3M:" + lower + ".." + upper,
-        "STANDARD", "MX_BMV", "ANY", "COMMISSION_PCT", "ANY", "ANY", "AVG_TRADED_3M", "MXN",
-        new BigDecimal(lower), lowerInc, upper == null ? null : new BigDecimal(upper), true,
-        new BigDecimal(rate), null, null, null, "MXN", "TRUNCATE_2", true, "RAW", FROM, null);
+        FEES,
+        1,
+        "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:AVG_TRADED_3M:" + lower + ".." + upper,
+        "STANDARD",
+        "MX_BMV",
+        "ANY",
+        "COMMISSION_PCT",
+        "ANY",
+        "ANY",
+        "AVG_TRADED_3M",
+        "MXN",
+        new BigDecimal(lower),
+        lowerInc,
+        upper == null ? null : new BigDecimal(upper),
+        true,
+        new BigDecimal(rate),
+        null,
+        null,
+        null,
+        "MXN",
+        "TRUNCATE_2",
+        true,
+        "RAW",
+        FROM,
+        null);
   }
 }

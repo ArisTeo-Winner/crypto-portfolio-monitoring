@@ -81,5 +81,6 @@ public record DailySummaryResponse(
    * @param currentDate fecha del "hoy": la sesión en curso o la última terminada
    * @param live si el precio de hoy es en vivo
    */
-  public record Reference(String kind, LocalDate previousDate, LocalDate currentDate, boolean live) {}
+  public record Reference(
+      String kind, LocalDate previousDate, LocalDate currentDate, boolean live) {}
 }

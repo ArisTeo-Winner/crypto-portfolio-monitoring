@@ -55,11 +55,7 @@ class DailySummaryCalculatorTest {
     // 10 a 100 con 1.00 de comisión (efectivo 1,001.00); cierra en 103.
     PositionResult r =
         calculator.calculate(
-            position(
-                "0",
-                null,
-                "103",
-                List.of(trade(TradeKind.BUY, "10", "100", "1001.00"))));
+            position("0", null, "103", List.of(trade(TradeKind.BUY, "10", "100", "1001.00"))));
 
     assertThat(r.purchases()).isEqualByComparingTo("1001.00");
     assertThat(r.tradingResult()).isEqualByComparingTo("30.00");
@@ -140,7 +136,10 @@ class DailySummaryCalculatorTest {
     PositionResult r =
         calculator.calculate(
             position(
-                "3.333", "10.005", "10.017", List.of(trade(TradeKind.BUY, "1.111", "10.011", "11.13"))));
+                "3.333",
+                "10.005",
+                "10.017",
+                List.of(trade(TradeKind.BUY, "1.111", "10.011", "11.13"))));
 
     assertCascadeCloses(r);
   }

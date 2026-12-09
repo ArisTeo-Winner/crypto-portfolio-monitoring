@@ -81,7 +81,8 @@ class TransactionServiceDividendTriggerTest {
             eventPublisher,
             dividendReconciliationUseCase,
             org.mockito.Mockito.mock(
-                com.mx.cryptomonitor.transaction.application.service.RatebookFrictionService.class));
+                com.mx.cryptomonitor.transaction.application.service.RatebookFrictionService
+                    .class));
 
     // Ejecuta el supplier real del registro (lo que haría la transacción de idempotencia).
     when(transactionIdempotencyService.executeForTransactionResponse(

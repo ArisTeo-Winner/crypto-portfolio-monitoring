@@ -103,7 +103,8 @@ class RateStampServiceTest {
   @Test
   void restampingADividendWithTheSameRatesDoesNotCountItTwice() {
     DividendDetail detail = new DividendDetail();
-    detail.stampWithholding("TREATY_W8BEN", new BigDecimal("0.10"), new BigDecimal("0.10"), TAX, TAX);
+    detail.stampWithholding(
+        "TREATY_W8BEN", new BigDecimal("0.10"), new BigDecimal("0.10"), TAX, TAX);
     when(dividends.findByTransactionTransactionId(TX)).thenReturn(Optional.of(detail));
 
     service.stampDividend(
@@ -132,7 +133,8 @@ class RateStampServiceTest {
         new BigDecimal("0.10"),
         TAX,
         FEES,
-        List.of(new RateStamp.AppliedRule(TAX, "TAX:SRC"), new RateStamp.AppliedRule(FEES, "TAX:MX")),
+        List.of(
+            new RateStamp.AppliedRule(TAX, "TAX:SRC"), new RateStamp.AppliedRule(FEES, "TAX:MX")),
         DAY);
 
     assertThat(detail.getWithholdingCondition()).isEqualTo("TREATY_W8BEN");

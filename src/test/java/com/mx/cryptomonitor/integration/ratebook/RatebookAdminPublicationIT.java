@@ -252,9 +252,7 @@ class RatebookAdminPublicationIT {
                 .content("{\"reason\":\"Prueba de retiro\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("WITHDRAWN"));
-    await()
-        .atMost(Duration.ofSeconds(15))
-        .untilAsserted(() -> assertThat(gbmSchedule()).isEmpty());
+    await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(gbmSchedule()).isEmpty());
 
     // 5. Outbox: cada evento del tarifario se entregó (ninguna publicación queda incompleta).
     await()
@@ -302,9 +300,11 @@ class RatebookAdminPublicationIT {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () ->
-                assertThat(rates.taxRule("MX", "VAT_ON_BROKERAGE", "GENERAL", "ANY", "ANY", today()))
+                assertThat(
+                        rates.taxRule("MX", "VAT_ON_BROKERAGE", "GENERAL", "ANY", "ANY", today()))
                     .hasValueSatisfying(
-                        vat -> assertThat(vat.rate()).isEqualByComparingTo(new BigDecimal("0.16"))));
+                        vat ->
+                            assertThat(vat.rate()).isEqualByComparingTo(new BigDecimal("0.16"))));
 
     MvcResult created =
         mockMvc
@@ -342,7 +342,8 @@ class RatebookAdminPublicationIT {
   @Test
   void aRateAppliedEventArrivesThroughTheOutboxAndIsCountedOnceEvenIfDeliveredTwice() {
     LocalDate appliedOn = LocalDate.of(2026, 12, 1);
-    String ruleKey = "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:SUM_TRADED_30_BUSINESS_DAYS:0..-";
+    String ruleKey =
+        "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:SUM_TRADED_30_BUSINESS_DAYS:0..-";
     RateAppliedEvent event =
         new RateAppliedEvent(
             UUID.randomUUID(),
@@ -358,7 +359,9 @@ class RatebookAdminPublicationIT {
     await()
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
-            () -> assertThat(usage.findById(key)).hasValueSatisfying(u -> assertThat(u.getUsageCount()).isEqualTo(1)));
+            () ->
+                assertThat(usage.findById(key))
+                    .hasValueSatisfying(u -> assertThat(u.getUsageCount()).isEqualTo(1)));
 
     // La entrega es al menos una vez: un reenvío del mismo evento no vuelve a contar.
     usageProjection.apply(event);
@@ -368,7 +371,8 @@ class RatebookAdminPublicationIT {
   @Test
   void aRateAppliedEventIsNotDeliveredWhenItsTransactionRollsBack() {
     LocalDate appliedOn = LocalDate.of(2026, 12, 2);
-    String ruleKey = "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:SUM_TRADED_30_BUSINESS_DAYS:0..-";
+    String ruleKey =
+        "FEE:STANDARD:MX_BMV:ANY:COMMISSION_PCT:ANY:ANY:SUM_TRADED_30_BUSINESS_DAYS:0..-";
     UUID eventId = UUID.randomUUID();
     RateAppliedEvent event =
         new RateAppliedEvent(
@@ -392,7 +396,8 @@ class RatebookAdminPublicationIT {
                 Long.class,
                 "%" + eventId + "%"))
         .isZero();
-    assertThat(usage.findById(new RateUsageEntity.Key(SEED_ACTINVER, ruleKey, appliedOn))).isEmpty();
+    assertThat(usage.findById(new RateUsageEntity.Key(SEED_ACTINVER, ruleKey, appliedOn)))
+        .isEmpty();
   }
 
   @Test

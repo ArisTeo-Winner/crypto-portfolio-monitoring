@@ -15,8 +15,7 @@ public final class TermResolver {
 
   public static Optional<ResolvedTerm> resolve(
       Concept concept, TermContext context, List<ForbiddenTerm> forbiddenTerms) {
-    Optional<ConceptVariant> requested =
-        pick(concept, context, context.locale(), forbiddenTerms);
+    Optional<ConceptVariant> requested = pick(concept, context, context.locale(), forbiddenTerms);
     if (requested.isPresent()) {
       return requested.map(variant -> new ResolvedTerm(concept, variant, false));
     }

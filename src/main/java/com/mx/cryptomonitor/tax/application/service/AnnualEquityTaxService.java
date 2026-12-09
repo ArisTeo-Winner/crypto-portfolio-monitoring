@@ -12,8 +12,6 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import lombok.extern.slf4j.Slf4j;
-
 import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort.CostingMethod;
 import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort.RealizedGain;
@@ -26,6 +24,8 @@ import com.mx.cryptomonitor.tax.domain.model.TaxRegime;
 import com.mx.cryptomonitor.tax.domain.model.TaxableSale;
 import com.mx.cryptomonitor.tax.domain.service.EquityTaxAggregator;
 import com.mx.cryptomonitor.tax.domain.service.TaxRegimeResolver;
+
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Orquesta el reporte fiscal anual de acciones (ADR-0017 F1): pide a portfolio las ganancias
@@ -106,8 +106,7 @@ public class AnnualEquityTaxService implements CalculateAnnualEquityTaxUseCase {
         rateQuery.taxRule(
             "MX", "ISR_CEDULAR_EQUITY", "GENERAL", "ANY", "ANY", LocalDate.of(fiscalYear, 1, 1));
     if (rule.isEmpty()) {
-      log.warn(
-          "Sin ISR cedular publicado para {}: se usa tax.cedular-rate.MX_BOLSA", fiscalYear);
+      log.warn("Sin ISR cedular publicado para {}: se usa tax.cedular-rate.MX_BOLSA", fiscalYear);
     }
     return rule;
   }

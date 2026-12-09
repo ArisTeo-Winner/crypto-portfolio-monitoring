@@ -88,7 +88,9 @@ public class RatebookAdminController {
     this.strictMapper = strict(objectMapper);
   }
 
-  @Operation(summary = "Estado de un ámbito", description = "Versión vigente, borradores e historial.")
+  @Operation(
+      summary = "Estado de un ámbito",
+      description = "Versión vigente, borradores e historial.")
   @PreAuthorize("hasAuthority('RATEBOOK_READ')")
   @GetMapping
   public RatebookOverviewResponse overview(@PathVariable String kind, @PathVariable String scope) {
@@ -104,7 +106,9 @@ public class RatebookAdminController {
   @ApiResponses({
     @ApiResponse(responseCode = "201", description = "Borrador creado; ETag con su versión"),
     @ApiResponse(responseCode = "200", description = "Misma Idempotency-Key: borrador existente"),
-    @ApiResponse(responseCode = "400", description = "Contrato: Idempotency-Key, campos, decimales"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Contrato: Idempotency-Key, campos, decimales"),
     @ApiResponse(responseCode = "422", description = "Reglas de negocio (D4)"),
     @ApiResponse(responseCode = "429", description = "Demasiadas escrituras")
   })
@@ -272,7 +276,8 @@ public class RatebookAdminController {
       draft = strictMapper.treeToValue(body, RatebookDraftRequest.class);
     } catch (DatabindException ex) {
       // Solo la ruta del campo: el mensaje de Jackson puede repetir el valor recibido.
-      throw new RatebookBadRequestException(List.of(path(ex) + ": campo desconocido o de tipo inválido"));
+      throw new RatebookBadRequestException(
+          List.of(path(ex) + ": campo desconocido o de tipo inválido"));
     } catch (JacksonException ex) {
       throw new RatebookBadRequestException(List.of("JSON inválido"));
     }
@@ -335,7 +340,8 @@ public class RatebookAdminController {
   private static String idempotencyKey(String raw) {
     if (raw == null || !IDEMPOTENCY_KEY.matcher(raw.trim()).matches()) {
       throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Idempotency-Key debe tener de 8 a 80 caracteres: letras, números, - y _");
+          HttpStatus.BAD_REQUEST,
+          "Idempotency-Key debe tener de 8 a 80 caracteres: letras, números, - y _");
     }
     return raw.trim();
   }

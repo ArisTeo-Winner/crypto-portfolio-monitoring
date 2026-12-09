@@ -95,7 +95,13 @@ public class RatebookAdminExceptionHandler {
   public ResponseEntity<ProblemDetail> notFound(
       RatebookNotFoundException ex, HttpServletRequest request) {
     return problem(
-        HttpStatus.NOT_FOUND, "not-found", "No encontrado", ex.getMessage(), request, "RATEBOOK_NOT_FOUND", null);
+        HttpStatus.NOT_FOUND,
+        "not-found",
+        "No encontrado",
+        ex.getMessage(),
+        request,
+        "RATEBOOK_NOT_FOUND",
+        null);
   }
 
   @ExceptionHandler({
@@ -111,12 +117,15 @@ public class RatebookAdminExceptionHandler {
             ? ex.getMessage()
             : "Otra operación cambió el tarifario al mismo tiempo; vuelve a leerlo e intenta de nuevo";
     rejected(authentication, request, "conflicto: " + detail);
-    return problem(HttpStatus.CONFLICT, "conflict", "Conflicto", detail, request, "RATEBOOK_CONFLICT", null);
+    return problem(
+        HttpStatus.CONFLICT, "conflict", "Conflicto", detail, request, "RATEBOOK_CONFLICT", null);
   }
 
   @ExceptionHandler(RatebookVersionMismatchException.class)
   public ResponseEntity<ProblemDetail> stale(
-      RatebookVersionMismatchException ex, HttpServletRequest request, Authentication authentication) {
+      RatebookVersionMismatchException ex,
+      HttpServletRequest request,
+      Authentication authentication) {
     rejected(authentication, request, "versión desactualizada");
     ProblemDetail body =
         ApiProblemDetailsFactory.create(
@@ -135,7 +144,9 @@ public class RatebookAdminExceptionHandler {
 
   @ExceptionHandler(RatebookApprovalRequiredException.class)
   public ResponseEntity<ProblemDetail> secondApprover(
-      RatebookApprovalRequiredException ex, HttpServletRequest request, Authentication authentication) {
+      RatebookApprovalRequiredException ex,
+      HttpServletRequest request,
+      Authentication authentication) {
     rejected(authentication, request, "cuatro ojos: el autor intentó publicar su propio borrador");
     return problem(
         HttpStatus.FORBIDDEN,

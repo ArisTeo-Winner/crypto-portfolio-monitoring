@@ -22,11 +22,15 @@ import lombok.extern.slf4j.Slf4j;
  * entregar lo que lleve más de {@code outbox.resubmit.older-than} sin completarse.
  *
  * <p>Expone {@code outbox.publications.incomplete} (pendientes viejos) para alertar si algo se
- * acumula. Un listener que falla siempre vuelve a fallar en cada reenvío: la métrica lo hace visible.
+ * acumula. Un listener que falla siempre vuelve a fallar en cada reenvío: la métrica lo hace
+ * visible.
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(name = "outbox.resubmit.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(
+    name = "outbox.resubmit.enabled",
+    havingValue = "true",
+    matchIfMissing = true)
 public class OutboxResubmissionJob {
 
   private final IncompleteEventPublications incomplete;

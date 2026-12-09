@@ -8,7 +8,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** Un plan del broker con sus requisitos (ADR-0047 D1): IBKR Lite es solo para residentes de EUA. */
+/**
+ * Un plan del broker con sus requisitos (ADR-0047 D1): IBKR Lite es solo para residentes de EUA.
+ */
 @Embeddable
 @Getter
 @EqualsAndHashCode

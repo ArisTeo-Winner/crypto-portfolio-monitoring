@@ -148,10 +148,7 @@ class TransactionSettledCashTest {
   void clearingTheSettlementReturnsToTheDerivedPath() {
     Transaction weto = trade("BUY", "377.13248", "0.11", "0.10");
     weto.applySettlement(
-        new BigDecimal("41.58"),
-        null,
-        SettledAmountSource.USER_ENTERED,
-        LocalDate.of(2026, 11, 3));
+        new BigDecimal("41.58"), null, SettledAmountSource.USER_ENTERED, LocalDate.of(2026, 11, 3));
 
     weto.clearSettlement();
     weto.setFee(new BigDecimal("0.10"));

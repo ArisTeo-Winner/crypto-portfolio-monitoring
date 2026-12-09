@@ -16,8 +16,8 @@ import java.util.List;
  * </pre>
  *
  * <p>Redondeo (D6.2): cada importe se redondea a centavos y el componente principal (movimiento de
- * precio, o intereses en un bono) se obtiene por diferencia, para que los centavos visibles cuadren.
- * Lo que la fórmula no explica antes de redondear va a "otros".
+ * precio, o intereses en un bono) se obtiene por diferencia, para que los centavos visibles
+ * cuadren. Lo que la fórmula no explica antes de redondear va a "otros".
  */
 public final class DailySummaryCalculator {
 
@@ -37,7 +37,8 @@ public final class DailySummaryCalculator {
    * @param price precio de la operación, en los términos del día (ajustado por split)
    * @param settledCash efectivo de la operación (ADR-0045); en una transferencia se ignora
    */
-  public record Trade(TradeKind kind, BigDecimal quantity, BigDecimal price, BigDecimal settledCash) {}
+  public record Trade(
+      TradeKind kind, BigDecimal quantity, BigDecimal price, BigDecimal settledCash) {}
 
   /**
    * Datos de una posición en la moneda de su listado.

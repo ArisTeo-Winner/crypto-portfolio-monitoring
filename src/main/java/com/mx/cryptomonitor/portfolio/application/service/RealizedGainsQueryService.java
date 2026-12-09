@@ -25,8 +25,8 @@ import lombok.RequiredArgsConstructor;
  * rute por régimen y agregue por año fiscal. Un engine por activo; el orden es por fecha de
  * operación.
  *
- * <p>ADR-0045 D3: compras y ventas entran por su efectivo ({@code settledCash}), así que en FIFO
- * la comisión de la compra también es parte del costo del lote, como en el estado de IBKR.
+ * <p>ADR-0045 D3: compras y ventas entran por su efectivo ({@code settledCash}), así que en FIFO la
+ * comisión de la compra también es parte del costo del lote, como en el estado de IBKR.
  */
 @Service
 @RequiredArgsConstructor

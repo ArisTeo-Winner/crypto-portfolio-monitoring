@@ -44,8 +44,8 @@ public final class FeeScheduleEvaluator {
    *     (se usa el primer escalón, el de tasa más alta en las tarifas revisadas)
    * @param order cantidad y precio de la operación
    * @param vatRule regla vigente del IVA; null si no hay publicada
-   * @param commissionRateOverride tasa que manda sobre el escalón: la impresa en el comprobante o la
-   *     corrección del usuario (D2); null = la del escalón
+   * @param commissionRateOverride tasa que manda sobre el escalón: la impresa en el comprobante o
+   *     la corrección del usuario (D2); null = la del escalón
    */
   public static FeeQuote evaluate(
       List<FeeRuleView> schedule,
@@ -230,7 +230,9 @@ public final class FeeScheduleEvaluator {
   /** Lo mínimo de la operación que necesita la tarifa. */
   public record Order(BigDecimal quantity, BigDecimal unitPrice) {}
 
-  /** Una regla del tarifario que se usó: el consumidor la sella y publica {@code RateAppliedEvent}. */
+  /**
+   * Una regla del tarifario que se usó: el consumidor la sella y publica {@code RateAppliedEvent}.
+   */
   public record AppliedRule(UUID publicationId, String ruleKey) {}
 
   /**

@@ -24,9 +24,9 @@ import com.mx.cryptomonitor.transaction.domain.model.RateStamp;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Cotiza comisión e IVA con el tarifario publicado (ADR-0047 D6): pide la tarifa a {@code ratebook},
- * calcula el escalón con las operaciones del usuario y evalúa. Vacío si no hay tarifa publicada o
- * no se puede saber el plan: no se inventa una tasa.
+ * Cotiza comisión e IVA con el tarifario publicado (ADR-0047 D6): pide la tarifa a {@code
+ * ratebook}, calcula el escalón con las operaciones del usuario y evalúa. Vacío si no hay tarifa
+ * publicada o no se puede saber el plan: no se inventa una tasa.
  */
 @Service
 @RequiredArgsConstructor
@@ -60,7 +60,8 @@ public class BrokerFeeQuoteService implements QuoteBrokerFeeUseCase {
                 date,
                 null));
     if (priced.isEmpty()) {
-      return FeeQuoteResponse.unavailable(unavailableReason(query), query.broker(), query.market(), date);
+      return FeeQuoteResponse.unavailable(
+          unavailableReason(query), query.broker(), query.market(), date);
     }
     PricedQuote result = priced.get();
     FeeQuote quote = result.quote();
@@ -195,7 +196,8 @@ public class BrokerFeeQuoteService implements QuoteBrokerFeeUseCase {
     return eligible.size() == 1 ? Optional.of(eligible.get(0).planCode()) : Optional.empty();
   }
 
-  private BigDecimal tierMetric(QuoteRequest request, String brokerCode, List<FeeRuleView> schedule) {
+  private BigDecimal tierMetric(
+      QuoteRequest request, String brokerCode, List<FeeRuleView> schedule) {
     return schedule.stream()
         .filter(line -> !"NONE".equals(line.tierBasis()))
         .findFirst()
@@ -217,7 +219,8 @@ public class BrokerFeeQuoteService implements QuoteBrokerFeeUseCase {
   private static RateStamp stampOf(FeeQuote quote, boolean rateFromConfirmation, LocalDate date) {
     List<RateStamp.AppliedRule> rules =
         quote.appliedRules().stream()
-            .filter(r -> !rateFromConfirmation || r.publicationId().equals(quote.taxPublicationId()))
+            .filter(
+                r -> !rateFromConfirmation || r.publicationId().equals(quote.taxPublicationId()))
             .map(r -> new RateStamp.AppliedRule(r.publicationId(), r.ruleKey()))
             .toList();
     return new RateStamp(

@@ -11,7 +11,9 @@ import java.util.TreeMap;
  * prohibidos. El orden por ID hace que el paquete serializado sea idéntico byte a byte (FDR-02).
  */
 public record TerminologyCatalog(
-    SemanticVersion version, SortedMap<String, Concept> concepts, List<ForbiddenTerm> forbiddenTerms) {
+    SemanticVersion version,
+    SortedMap<String, Concept> concepts,
+    List<ForbiddenTerm> forbiddenTerms) {
 
   public TerminologyCatalog {
     concepts = Collections.unmodifiableSortedMap(new TreeMap<>(concepts));

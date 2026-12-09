@@ -51,7 +51,8 @@ class DividendReconciliationServiceTest {
             new DividendEntitlementCalculator(),
             new DividendTaxCalculator(),
             idempotencyService,
-            new com.mx.cryptomonitor.transaction.application.service.DividendWithholdingRateResolver(
+            new com.mx.cryptomonitor.transaction.application.service
+                .DividendWithholdingRateResolver(
                 org.mockito.Mockito.mock(com.mx.cryptomonitor.ratebook.api.RateQueryPort.class),
                 new DividendTaxCalculator()));
   }

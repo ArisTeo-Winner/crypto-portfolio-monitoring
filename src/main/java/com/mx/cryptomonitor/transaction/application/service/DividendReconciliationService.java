@@ -120,6 +120,8 @@ public class DividendReconciliationService implements DividendReconciliationUseC
 
   /** Fecha de pago del dividendo devengado: el día de su operación (ADR-0047 D6). */
   private static LocalDate paymentDateOf(Transaction tx) {
-    return tx.getTransactionDate() != null ? tx.getTransactionDate().toLocalDate() : LocalDate.now();
+    return tx.getTransactionDate() != null
+        ? tx.getTransactionDate().toLocalDate()
+        : LocalDate.now();
   }
 }

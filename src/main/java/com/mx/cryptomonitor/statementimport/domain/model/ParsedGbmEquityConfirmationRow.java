@@ -7,8 +7,8 @@ import java.time.LocalDate;
  * Fila parseada de un comprobante de operacion de renta variable de GBM casa de bolsa (MXN), p. ej.
  * el ticket "Orden completada" de la app: emisora, titulos, precio por titulo, comision (la tasa de
  * su escalon), IVA (16% sobre la comision) y monto total. Contrasta con {@link
- * ParsedConfirmationRow} (DriveWealth/USD, sin IVA) y con {@link ParsedStatementRow} (estado mensual
- * consolidado).
+ * ParsedConfirmationRow} (DriveWealth/USD, sin IVA) y con {@link ParsedStatementRow} (estado
+ * mensual consolidado).
  *
  * <p>Andamiaje: los patrones se validaron contra un ejemplo sintetico basado en la captura del
  * ticket FMTY 14; ajustar los regex cuando se disponga del PDF/comprobante real.

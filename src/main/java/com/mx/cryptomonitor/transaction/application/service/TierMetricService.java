@@ -57,16 +57,15 @@ public class TierMetricService {
       return Optional.empty();
     }
     return switch (tierBasis) {
-      case "AVG_TRADED_3M" ->
-          Optional.of(
-              traded(userId, brokerCode, tierUnit, tradeDate.minusMonths(3), tradeDate)
-                  .divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP));
-      case "SUM_TRADED_30_BUSINESS_DAYS" ->
-          Optional.of(traded(userId, brokerCode, tierUnit, businessDaysBack(tradeDate), tradeDate));
-      case "VOLUME_30D" ->
-          Optional.of(traded(userId, brokerCode, tierUnit, tradeDate.minusDays(30), tradeDate));
-      case "SHARES_MONTH" ->
-          Optional.of(shares(userId, brokerCode, tradeDate.withDayOfMonth(1), tradeDate));
+      case "AVG_TRADED_3M" -> Optional.of(
+          traded(userId, brokerCode, tierUnit, tradeDate.minusMonths(3), tradeDate)
+              .divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP));
+      case "SUM_TRADED_30_BUSINESS_DAYS" -> Optional.of(
+          traded(userId, brokerCode, tierUnit, businessDaysBack(tradeDate), tradeDate));
+      case "VOLUME_30D" -> Optional.of(
+          traded(userId, brokerCode, tierUnit, tradeDate.minusDays(30), tradeDate));
+      case "SHARES_MONTH" -> Optional.of(
+          shares(userId, brokerCode, tradeDate.withDayOfMonth(1), tradeDate));
       default -> Optional.empty();
     };
   }
@@ -76,7 +75,8 @@ public class TierMetricService {
       UUID userId, String brokerCode, String currency, LocalDate from, LocalDate to) {
     BigDecimal total = BigDecimal.ZERO;
     for (Object[] row : rowsOf(userId, brokerCode, from, to)) {
-      String rowCurrency = row[1] == null ? null : row[1].toString().trim().toUpperCase(Locale.ROOT);
+      String rowCurrency =
+          row[1] == null ? null : row[1].toString().trim().toUpperCase(Locale.ROOT);
       // Solo cuenta lo operado en la unidad del escalón: un monto en dólares no suma pesos.
       if (currency != null && !currency.equals(rowCurrency)) {
         continue;

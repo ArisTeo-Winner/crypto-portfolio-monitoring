@@ -17,9 +17,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * S2 (acordado con el frontend): {@code SHA256SUMS} cubre cada artefacto del contrato, en el formato
- * de {@code sha256sum} y sobre bytes LF ({@code .gitattributes} fija {@code eol=lf}). El frontend lo
- * verifica al sincronizar su copia. Detecta desalineación o edición accidental, no autenticidad.
+ * S2 (acordado con el frontend): {@code SHA256SUMS} cubre cada artefacto del contrato, en el
+ * formato de {@code sha256sum} y sobre bytes LF ({@code .gitattributes} fija {@code eol=lf}). El
+ * frontend lo verifica al sincronizar su copia. Detecta desalineación o edición accidental, no
+ * autenticidad.
  */
 class TerminologyContractChecksumsTest {
 
@@ -46,11 +47,15 @@ class TerminologyContractChecksumsTest {
   void sumsMatchArtifacts() throws Exception {
     for (Map.Entry<String, String> entry : declaredSums().entrySet()) {
       byte[] bytes = Files.readAllBytes(CONTRACT_DIR.resolve(entry.getKey()));
-      assertThat(bytes).as("%s tiene CR: debe ir con LF", entry.getKey()).doesNotContain((byte) '\r');
+      assertThat(bytes)
+          .as("%s tiene CR: debe ir con LF", entry.getKey())
+          .doesNotContain((byte) '\r');
 
       String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
       assertThat(actual)
-          .as("Suma de %s desactualizada; la línea correcta es: %s  %s", entry.getKey(), actual, entry.getKey())
+          .as(
+              "Suma de %s desactualizada; la línea correcta es: %s  %s",
+              entry.getKey(), actual, entry.getKey())
           .isEqualTo(entry.getValue());
     }
   }

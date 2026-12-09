@@ -61,7 +61,8 @@ class TerminologyOpenApiContractTest {
 
   @BeforeAll
   static void loadContract() throws IOException {
-    try (Reader reader = Files.newBufferedReader(CONTRACT_DIR.resolve("terminology.v1.openapi.yaml"))) {
+    try (Reader reader =
+        Files.newBufferedReader(CONTRACT_DIR.resolve("terminology.v1.openapi.yaml"))) {
       openApi = new Yaml().load(reader);
     }
   }

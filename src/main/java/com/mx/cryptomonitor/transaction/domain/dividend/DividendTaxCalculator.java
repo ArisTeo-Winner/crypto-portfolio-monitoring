@@ -83,7 +83,9 @@ public final class DividendTaxCalculator {
     return new DividendTaxBreakdown(gross, sourceWithheld, localWithheld, totalWithheld, net);
   }
 
-  /** Tasas configuradas ({@code dividend.tax.*}): el respaldo si el tarifario no responde (D8.2). */
+  /**
+   * Tasas configuradas ({@code dividend.tax.*}): el respaldo si el tarifario no responde (D8.2).
+   */
   public DividendTaxRates rates() {
     return rates;
   }

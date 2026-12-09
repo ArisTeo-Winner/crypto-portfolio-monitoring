@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.mx.cryptomonitor.transaction.application.dto.request.FeeQuoteQuery;
 import com.mx.cryptomonitor.transaction.application.dto.response.FeeQuoteResponse;
 import com.mx.cryptomonitor.transaction.application.port.in.QuoteBrokerFeeUseCase;
-import com.mx.cryptomonitor.transaction.application.dto.request.FeeQuoteQuery;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,8 +29,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Propuesta de comisión e IVA para el formulario de alta (ADR-0047 D6). Usa la tarifa publicada
- * del broker y el escalón calculado con las operaciones registradas del usuario. No guarda nada.
+ * Propuesta de comisión e IVA para el formulario de alta (ADR-0047 D6). Usa la tarifa publicada del
+ * broker y el escalón calculado con las operaciones registradas del usuario. No guarda nada.
  */
 @RestController
 @RequestMapping("/api/v1/me/transactions/fee-quote")
@@ -62,7 +62,8 @@ public class FeeQuoteController {
   public ResponseEntity<FeeQuoteResponse> quote(
       @Parameter(description = "Broker o alias: GBM, Bursanet, IBKR, Bitso") @RequestParam
           String broker,
-      @Parameter(description = "MX_BMV, MX_SIC, US_EQUITY o CRYPTO_MXN") @RequestParam String market,
+      @Parameter(description = "MX_BMV, MX_SIC, US_EQUITY o CRYPTO_MXN") @RequestParam
+          String market,
       @Parameter(description = "BUY o SELL") @RequestParam String side,
       @RequestParam BigDecimal quantity,
       @RequestParam BigDecimal unitPrice,

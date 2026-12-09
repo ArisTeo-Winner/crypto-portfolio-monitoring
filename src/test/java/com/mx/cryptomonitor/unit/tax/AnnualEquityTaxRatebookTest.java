@@ -36,25 +36,38 @@ class AnnualEquityTaxRatebookTest {
   private final RealizedGainsQueryPort gains = mock(RealizedGainsQueryPort.class);
   private final RateQueryPort rates = mock(RateQueryPort.class);
   // Configuración distinta a la publicada, para saber de dónde salió la tasa.
-  private final TaxRates configured = new TaxRates(Map.of(TaxRegime.MX_BOLSA, new BigDecimal("0.12")));
+  private final TaxRates configured =
+      new TaxRates(Map.of(TaxRegime.MX_BOLSA, new BigDecimal("0.12")));
 
   @BeforeEach
   void setUp() {
     RealizedGain amx =
-        new RealizedGain("AMXB", "STOCK", "MXN", LocalDate.of(2026, 6, 1), new BigDecimal("1000"), "XMEX");
+        new RealizedGain(
+            "AMXB", "STOCK", "MXN", LocalDate.of(2026, 6, 1), new BigDecimal("1000"), "XMEX");
     when(gains.realizedGains(USER, CostingMethod.AVERAGE_COST)).thenReturn(List.of(amx));
     when(gains.realizedGains(USER, CostingMethod.FIFO)).thenReturn(List.of());
   }
 
   @Test
   void thePublishedCedularRateOfTheFiscalYearIsUsedAndStamped() {
-    when(rates.taxRule("MX", "ISR_CEDULAR_EQUITY", "GENERAL", "ANY", "ANY", LocalDate.of(2026, 1, 1)))
+    when(rates.taxRule(
+            "MX", "ISR_CEDULAR_EQUITY", "GENERAL", "ANY", "ANY", LocalDate.of(2026, 1, 1)))
         .thenReturn(
             Optional.of(
                 new TaxRuleView(
-                    TAX_MX, 3, "TAX:ISR_CEDULAR_EQUITY:GENERAL:ANY:ANY", "ISR_CEDULAR_EQUITY",
-                    "GENERAL", "ANY", "ANY", new BigDecimal("0.10"), "ON_ANNUAL_NET_GAIN", "ANNUAL",
-                    LocalDate.of(2014, 1, 1), null, "LISR art. 129")));
+                    TAX_MX,
+                    3,
+                    "TAX:ISR_CEDULAR_EQUITY:GENERAL:ANY:ANY",
+                    "ISR_CEDULAR_EQUITY",
+                    "GENERAL",
+                    "ANY",
+                    "ANY",
+                    new BigDecimal("0.10"),
+                    "ON_ANNUAL_NET_GAIN",
+                    "ANNUAL",
+                    LocalDate.of(2014, 1, 1),
+                    null,
+                    "LISR art. 129")));
 
     RegimeTaxLine bolsa =
         new AnnualEquityTaxService(gains, configured, rates).calculate(USER, 2026).regimes().get(0);
@@ -68,7 +81,8 @@ class AnnualEquityTaxRatebookTest {
 
   @Test
   void withoutAPublishedRuleTheConfiguredRateStillApplies() {
-    when(rates.taxRule("MX", "ISR_CEDULAR_EQUITY", "GENERAL", "ANY", "ANY", LocalDate.of(2026, 1, 1)))
+    when(rates.taxRule(
+            "MX", "ISR_CEDULAR_EQUITY", "GENERAL", "ANY", "ANY", LocalDate.of(2026, 1, 1)))
         .thenReturn(Optional.empty());
 
     RegimeTaxLine bolsa =

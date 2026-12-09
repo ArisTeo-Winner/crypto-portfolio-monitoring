@@ -45,7 +45,8 @@ class TerminologyCatalogServiceTest {
   // stubbing a medias y Mockito lanza UnfinishedStubbingException.
   @BeforeEach
   void setUp() {
-    service = new TerminologyCatalogService(concepts, variants, notEquivalents, forbidden, releases);
+    service =
+        new TerminologyCatalogService(concepts, variants, notEquivalents, forbidden, releases);
     List<ConceptEntity> conceptRows = List.of(concept("fin.shares", "APPROVED"));
     List<ConceptVariantEntity> variantRows =
         List.of(
@@ -77,7 +78,8 @@ class TerminologyCatalogServiceTest {
     assertThat(shares.variants())
         .anySatisfy(v -> assertThat(v.assetClass()).isEqualTo(TermAssetClass.CRYPTO))
         .hasSize(3);
-    assertThat(catalog.forbiddenTerms()).singleElement()
+    assertThat(catalog.forbiddenTerms())
+        .singleElement()
         .satisfies(f -> assertThat(f.scope()).isEqualTo(ForbiddenScope.ALL_TEXT));
   }
 

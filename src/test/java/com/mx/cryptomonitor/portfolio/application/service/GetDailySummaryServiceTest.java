@@ -94,14 +94,11 @@ class GetDailySummaryServiceTest {
   void aDayMoreThanAYearBackIsRejectedBeforeAnyProviderBackfill() {
     // Sin el tope, ?date=1900-01-01 haría que el almacén pidiera décadas de cierres para leer dos.
     assertThatThrownBy(
-            () ->
-                service.getDailySummary(
-                    USER, LocalDate.of(1900, 1, 1), PresentationCurrency.USD))
+            () -> service.getDailySummary(USER, LocalDate.of(1900, 1, 1), PresentationCurrency.USD))
         .isInstanceOf(PortfolioInvalidRequestException.class);
     assertThatThrownBy(
             () ->
-                service.getDailySummary(
-                    USER, LocalDate.of(2025, 11, 28), PresentationCurrency.USD))
+                service.getDailySummary(USER, LocalDate.of(2025, 11, 28), PresentationCurrency.USD))
         .isInstanceOf(PortfolioInvalidRequestException.class);
     verifyNoInteractions(history, store);
   }
@@ -113,8 +110,7 @@ class GetDailySummaryServiceTest {
     // 2025-11-29 es justo un año antes del domingo 2026-11-29: todavía se admite.
     assertThatCode(
             () ->
-                service.getDailySummary(
-                    USER, LocalDate.of(2025, 11, 29), PresentationCurrency.USD))
+                service.getDailySummary(USER, LocalDate.of(2025, 11, 29), PresentationCurrency.USD))
         .doesNotThrowAnyException();
   }
 
@@ -139,8 +135,7 @@ class GetDailySummaryServiceTest {
   @Test
   void withoutThePreviousCloseTheRowStaysOutOfTheTotal() {
     when(history.getTransactionsByUser(USER)).thenReturn(List.of(buy("AWK", "2000", "70")));
-    when(store.series(any(), eq(WEDNESDAY)))
-        .thenReturn(List.of(point(FRIDAY, "80.80")));
+    when(store.series(any(), eq(WEDNESDAY))).thenReturn(List.of(point(FRIDAY, "80.80")));
 
     DailySummaryResponse summary = service.getDailySummary(USER, null, PresentationCurrency.USD);
 
@@ -176,7 +171,8 @@ class GetDailySummaryServiceTest {
                 point(LocalDate.of(2026, 11, 27), "89000"),
                 point(LocalDate.of(2026, 11, 28), "90000")));
     when(livePrices.currentQuote(eq("BTC"), eq("CRYPTO"), any(), any()))
-        .thenReturn(Optional.of(new QuotedPrice(new BigDecimal("91000"), "USD", PriceSource.MARKET)));
+        .thenReturn(
+            Optional.of(new QuotedPrice(new BigDecimal("91000"), "USD", PriceSource.MARKET)));
 
     DailySummaryResponse summary = service.getDailySummary(USER, null, PresentationCurrency.USD);
 

@@ -56,8 +56,8 @@ import com.mx.cryptomonitor.user.domain.repository.UserRepository;
 
 /**
  * ADR-0046 F1, de punta a punta: transacciones reales en Postgres, endpoint con seguridad y moneda
- * base del usuario. Las fuentes externas (calendario, cierres, velas, precio en vivo, tipo de cambio
- * de hoy) se fijan para que el resultado no dependa del día ni de la red.
+ * base del usuario. Las fuentes externas (calendario, cierres, velas, precio en vivo, tipo de
+ * cambio de hoy) se fijan para que el resultado no dependa del día ni de la red.
  *
  * <p>Usuario con base MXN y tres posiciones:
  *
@@ -164,8 +164,7 @@ class DailySummaryIT extends InfraIntegrationTest {
     Transaction dividend = trade("AWK", AssetType.STOCK, "0", "0", "USD", null, lastSession);
     dividend.setTransactionType("DIVIDEND");
     dividend.setTotalValue(new BigDecimal("50.00"));
-    dividend.applySettlement(
-        new BigDecimal("42.50"), null, SettledAmountSource.USER_ENTERED, null);
+    dividend.applySettlement(new BigDecimal("42.50"), null, SettledAmountSource.USER_ENTERED, null);
     save(dividend);
   }
 
@@ -237,7 +236,8 @@ class DailySummaryIT extends InfraIntegrationTest {
     assertThat((Boolean) JsonPath.read(body, "$.complete")).isFalse();
     List<String> missing = JsonPath.read(body, "$.missingPreviousClose");
     assertThat(missing).containsExactly("MELIN");
-    List<Object> melinChange = JsonPath.read(body, "$.groups[*].rows[?(@.symbol=='MELIN')].dayChange");
+    List<Object> melinChange =
+        JsonPath.read(body, "$.groups[*].rows[?(@.symbol=='MELIN')].dayChange");
     assertThat(melinChange).containsExactly((Object) null);
     // El total ya no incluye a MELIN: 3,009,950 + 832,500.
     assertThat(total(body, "previousValue")).isEqualByComparingTo("3842450.00");

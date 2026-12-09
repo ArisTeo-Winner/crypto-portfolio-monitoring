@@ -35,8 +35,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Funciones de aptitud del ADR-0050: el esquema {@code terminology} guarda lenguaje, no hechos.
  *
- * <p>Agregar una tabla o columna obliga a cambiar {@link #APPROVED_COLUMNS} en el mismo PR; esa línea
- * del diff es la que se revisa contra la prueba de pertenencia del ADR-0050 D1.
+ * <p>Agregar una tabla o columna obliga a cambiar {@link #APPROVED_COLUMNS} en el mismo PR; esa
+ * línea del diff es la que se revisa contra la prueba de pertenencia del ADR-0050 D1.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class TerminologySchemaFitnessIT {
@@ -79,13 +79,28 @@ class TerminologySchemaFitnessIT {
           "forbidden_term.term");
 
   /**
-   * Nombres que delatan un dato de instancia. Aunque alguien amplíe la lista blanca, estos nombres no
-   * pasan: su dueño es otro módulo (ADR-0050 D1, D6).
+   * Nombres que delatan un dato de instancia. Aunque alguien amplíe la lista blanca, estos nombres
+   * no pasan: su dueño es otro módulo (ADR-0050 D1, D6).
    */
   private static final List<String> INSTANCE_DATA_MARKERS =
       List.of(
-          "symbol", "isin", "figi", "cusip", "mic", "price", "amount", "quantity", "rate", "ex_date",
-          "pay_date", "record_date", "user_id", "portfolio_id", "transaction_id", "filing", "cik");
+          "symbol",
+          "isin",
+          "figi",
+          "cusip",
+          "mic",
+          "price",
+          "amount",
+          "quantity",
+          "rate",
+          "ex_date",
+          "pay_date",
+          "record_date",
+          "user_id",
+          "portfolio_id",
+          "transaction_id",
+          "filing",
+          "cik");
 
   /** ADR-0050 D2: dueño de significado de cada espacio. Cambiarlo es enmendar el ADR. */
   private static final Map<String, String> NAMESPACE_OWNERS =
@@ -252,9 +267,9 @@ class TerminologySchemaFitnessIT {
 
   /**
    * C2 (acordado con el frontend): {@code terminology-concepts.v1.json} es la copia publicada del
-   * registro sembrado por Flyway, de donde el frontend genera su tipo {@code ConceptId}. No se edita a
-   * mano: si una migración cambia conceptos o espacios, se reemplaza por lo que imprime esta prueba y
-   * se actualiza {@code SHA256SUMS}.
+   * registro sembrado por Flyway, de donde el frontend genera su tipo {@code ConceptId}. No se
+   * edita a mano: si una migración cambia conceptos o espacios, se reemplaza por lo que imprime
+   * esta prueba y se actualiza {@code SHA256SUMS}.
    */
   @Test
   @DisplayName("terminology-concepts.v1.json coincide con el catálogo sembrado")
@@ -287,8 +302,7 @@ class TerminologySchemaFitnessIT {
 
       Map<String, String[]> concepts = new TreeMap<>();
       try (ResultSet rs =
-          st.executeQuery(
-              "SELECT id, namespace, status, replaced_by FROM terminology.concept")) {
+          st.executeQuery("SELECT id, namespace, status, replaced_by FROM terminology.concept")) {
         while (rs.next()) {
           concepts.put(
               rs.getString(1),
@@ -301,7 +315,11 @@ class TerminologySchemaFitnessIT {
       concepts.forEach(
           (id, row) -> {
             ObjectNode node =
-                conceptNodes.addObject().put("id", id).put("namespace", row[0]).put("status", row[1]);
+                conceptNodes
+                    .addObject()
+                    .put("id", id)
+                    .put("namespace", row[0])
+                    .put("status", row[1]);
             if (row[2] == null) {
               node.putNull("replacedBy");
             } else {
@@ -314,8 +332,7 @@ class TerminologySchemaFitnessIT {
     assertThat(published)
         .as(
             "%s no coincide con el catálogo. Reemplázalo por:%n%s",
-            CONCEPTS_ARTIFACT,
-            mapper.writerWithDefaultPrettyPrinter().writeValueAsString(expected))
+            CONCEPTS_ARTIFACT, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(expected))
         .isEqualTo(expected);
   }
 

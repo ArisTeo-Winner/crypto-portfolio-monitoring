@@ -168,9 +168,7 @@ class RatebookAdminSecurityTest {
   @Test
   @DisplayName("Admin con permiso de lectura → 200")
   void anAdminWithReadPermissionSeesTheScope() throws Exception {
-    mockMvc
-        .perform(get(BASE).with(as("ROLE_ADMIN", "RATEBOOK_READ")))
-        .andExpect(status().isOk());
+    mockMvc.perform(get(BASE).with(as("ROLE_ADMIN", "RATEBOOK_READ"))).andExpect(status().isOk());
   }
 
   @Test
@@ -214,14 +212,17 @@ class RatebookAdminSecurityTest {
                 .content(withFloat)
                 .with(as("ROLE_ADMIN", "RATEBOOK_WRITE")))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.errors[0]").value("feeRules[0].rate: campo desconocido o de tipo inválido"));
+        .andExpect(
+            jsonPath("$.errors[0]")
+                .value("feeRules[0].rate: campo desconocido o de tipo inválido"));
     verifyNoInteractions(ratebook);
   }
 
   @Test
   @DisplayName("Campo desconocido en el borrador → 400")
   void anUnknownFieldIsRejected() throws Exception {
-    String withUnknown = DRAFT.replace("\"sourceReference\"", "\"status\":\"PUBLISHED\",\"sourceReference\"");
+    String withUnknown =
+        DRAFT.replace("\"sourceReference\"", "\"status\":\"PUBLISHED\",\"sourceReference\"");
 
     mockMvc
         .perform(

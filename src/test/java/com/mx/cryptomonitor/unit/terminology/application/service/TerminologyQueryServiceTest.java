@@ -53,23 +53,42 @@ class TerminologyQueryServiceTest {
                 new SemanticVersion(1, 1, 0),
                 Map.of(
                     "fin.pnl.unrealized",
-                        concept("fin.pnl.unrealized", ConceptStatus.APPROVED, null,
+                        concept(
+                            "fin.pnl.unrealized",
+                            ConceptStatus.APPROVED,
+                            null,
                             base(TermLocale.ES, "Ganancia no realizada"),
                             base(TermLocale.EN, "Unrealized gain")),
                     "fin.invested.cumulative",
-                        concept("fin.invested.cumulative", ConceptStatus.DEPRECATED, "fin.pnl.unrealized",
+                        concept(
+                            "fin.invested.cumulative",
+                            ConceptStatus.DEPRECATED,
+                            "fin.pnl.unrealized",
                             base(TermLocale.ES, "Total invertido"),
                             base(TermLocale.EN, "Total invested")),
                     "fin.shares",
-                        concept("fin.shares", ConceptStatus.DRAFT, null,
-                            base(TermLocale.ES, "Títulos"), base(TermLocale.EN, "Shares")),
+                        concept(
+                            "fin.shares",
+                            ConceptStatus.DRAFT,
+                            null,
+                            base(TermLocale.ES, "Títulos"),
+                            base(TermLocale.EN, "Shares")),
                     "fin.portfolio",
-                        concept("fin.portfolio", ConceptStatus.APPROVED, null,
+                        concept(
+                            "fin.portfolio",
+                            ConceptStatus.APPROVED,
+                            null,
                             base(TermLocale.EN, "Portfolio")),
                     "fin.cryptoWallet",
-                        concept("fin.cryptoWallet", ConceptStatus.RETIRED, "fin.portfolio",
-                            base(TermLocale.ES, "Monedero"), base(TermLocale.EN, "Wallet"))),
-                List.of(new ForbiddenTerm(TermLocale.ES, null, null, "cartera", ForbiddenScope.ALL_TEXT))));
+                        concept(
+                            "fin.cryptoWallet",
+                            ConceptStatus.RETIRED,
+                            "fin.portfolio",
+                            base(TermLocale.ES, "Monedero"),
+                            base(TermLocale.EN, "Wallet"))),
+                List.of(
+                    new ForbiddenTerm(
+                        TermLocale.ES, null, null, "cartera", ForbiddenScope.ALL_TEXT))));
   }
 
   @Test
@@ -124,7 +143,8 @@ class TerminologyQueryServiceTest {
     ConceptDetailResponse detail = service.concept("fin.shares");
 
     assertThat(detail.status()).isEqualTo("draft");
-    assertThat(detail.variants()).extracting(ConceptDetailResponse.Variant::label)
+    assertThat(detail.variants())
+        .extracting(ConceptDetailResponse.Variant::label)
         .containsExactly("Shares", "Títulos");
     assertThat(detail.forbiddenTerms())
         .containsExactly(new ConceptDetailResponse.Forbidden("es", null, "cartera", "allText"));
@@ -176,6 +196,7 @@ class TerminologyQueryServiceTest {
   }
 
   private static ConceptVariant base(TermLocale locale, String label) {
-    return new ConceptVariant(locale, null, null, null, null, label, null, "Definición de " + label);
+    return new ConceptVariant(
+        locale, null, null, null, null, label, null, "Definición de " + label);
   }
 }

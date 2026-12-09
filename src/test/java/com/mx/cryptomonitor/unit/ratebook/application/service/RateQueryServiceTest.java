@@ -25,12 +25,15 @@ import com.mx.cryptomonitor.ratebook.application.service.RateQueryService;
 import com.mx.cryptomonitor.ratebook.domain.repository.BrokerAliasRepository;
 import com.mx.cryptomonitor.ratebook.domain.repository.RatebookPublicationRepository;
 
-/** ADR-0047 D7: la caché local del puntero vigente tiene tope, aunque el broker venga del usuario. */
+/**
+ * ADR-0047 D7: la caché local del puntero vigente tiene tope, aunque el broker venga del usuario.
+ */
 class RateQueryServiceTest {
 
   private static final LocalDate DAY = LocalDate.of(2026, 12, 2);
 
-  private final RatebookPublicationRepository publications = mock(RatebookPublicationRepository.class);
+  private final RatebookPublicationRepository publications =
+      mock(RatebookPublicationRepository.class);
   private final BrokerAliasRepository aliases = mock(BrokerAliasRepository.class);
   private final RatebookSharedCachePort shared = mock(RatebookSharedCachePort.class);
   private RateQueryService service;
@@ -61,7 +64,8 @@ class RateQueryServiceTest {
   void manyDistinctBrokersEvictTheOldestPointersInsteadOfGrowingWithoutBound() {
     service.feeSchedule("GBM", "STANDARD", "MX_BMV", "STOCK", "BUY", "ANY", DAY);
     for (int i = 0; i < 300; i++) {
-      assertThat(service.feeSchedule("BROKER_" + i, "STANDARD", "MX_BMV", "STOCK", "BUY", "ANY", DAY))
+      assertThat(
+              service.feeSchedule("BROKER_" + i, "STANDARD", "MX_BMV", "STOCK", "BUY", "ANY", DAY))
           .isEmpty();
     }
 

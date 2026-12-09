@@ -29,9 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Importa comprobantes de renta variable de GBM casa de bolsa (MXN). Opcion 2 del wiring de
- * friccion: el modulo transaction recalcula comision e IVA (16%) desde qty*precio y valida contra el
- * total reportado (netAmount), por eso aqui no se envian comision/IVA crudos. La tasa de comision es
- * la impresa en el comprobante (ADR-0047 F0); sin ella, la configurada.
+ * friccion: el modulo transaction recalcula comision e IVA (16%) desde qty*precio y valida contra
+ * el total reportado (netAmount), por eso aqui no se envian comision/IVA crudos. La tasa de
+ * comision es la impresa en el comprobante (ADR-0047 F0); sin ella, la configurada.
  */
 @Slf4j
 @Service
@@ -130,9 +130,9 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
   }
 
   /**
-   * ADR-0047 F0: la tasa impresa ("Comisión 0.20%") como fracción (0.0020). GBM cobra 0.10 % a
-   * 0.25 % según lo operado en 3 meses; sin esta tasa el sistema suponía siempre 0.25 %. Fuera de
-   * (0, 1 %] se descarta como lectura errónea y se usa la configurada.
+   * ADR-0047 F0: la tasa impresa ("Comisión 0.20%") como fracción (0.0020). GBM cobra 0.10 % a 0.25
+   * % según lo operado en 3 meses; sin esta tasa el sistema suponía siempre 0.25 %. Fuera de (0, 1
+   * %] se descarta como lectura errónea y se usa la configurada.
    */
   static BigDecimal commissionRateOf(ParsedGbmEquityConfirmationRow row) {
     BigDecimal percent = row.commissionRatePercent();
