@@ -91,7 +91,9 @@ Reglas:
 
 Los enums y catálogos (tipo de transacción, tipo de corporate action, clase de activo, fase del mercado) **se quedan en su módulo**. `terminology` no los copia ni los valida.
 
-Para mostrar un código, su dueño publica la correspondencia código → concepto. Por ejemplo, `CorporateActionType.SPLIT → fin.corporateAction.split`. Una prueba del módulo dueño comprueba que cada valor del enum tenga un concepto servible. La prueba lee el catálogo a través de `terminology.api`, que todavía no existe (ADR-0049 D1).
+Para mostrar un código, su dueño publica la correspondencia código → concepto. Por ejemplo, `CorporateActionType.SPLIT → fin.corporateAction.split`. Una prueba del módulo dueño comprueba que cada concepto mapeado exista, no esté retirado y sea de un espacio de ese dueño.
+
+**Enmienda 2026-12-05 (F2, decisión del dueño):** la prueba lee el artefacto publicado `docs/contracts/terminology/terminology-concepts.v1.json`, no `terminology.api`. El artefacto ya está verificado contra la base por `TerminologySchemaFitnessIT`, así que la garantía es la misma, la prueba es unitaria y el dueño no depende de `terminology` en producción. `terminology.api` se crea cuando aparezca un consumidor en ejecución (correos, PDF, CSV; ADR-0049 D1). Un valor del enum sin concepto devuelve vacío: todavía no tiene nombre gobernado.
 
 Así, un código nuevo en `marketdata` no obliga a tocar `terminology` hasta que se quiera mostrar. Cuando se quiera mostrar, la prueba falla y avisa.
 
@@ -150,7 +152,7 @@ Cada estándar tiene su lugar:
 
 - Mostrar un código nuevo pide dos pasos: el código en su módulo y el concepto en `terminology` (D3). Es deliberado.
 - Hace falta mantener el registro de espacios y la lista blanca de columnas.
-- `terminology.api` deja de ser opcional en cuanto un dueño quiera la prueba de D3.
+- `terminology.api` deja de ser opcional en cuanto haya un consumidor en ejecución; la prueba de D3 usa el artefacto publicado (enmienda F2).
 
 **Riesgos**
 
@@ -163,7 +165,8 @@ Cada estándar tiene su lugar:
 | F0 | Este ADR. Registro de espacios en la tabla de D2 | Ninguno |
 | F1 ✅ | `V2026_12_04_01__terminology_namespace_registry.sql`: `concept_namespace` sembrada con D2, `concept.namespace` generada + FK, dueños limitados a módulos existentes. `TerminologySchemaFitnessIT`: lista blanca de columnas, marcadores de dato de instancia, registro = D2, FK. ArchUnit: dependencia de un solo sentido, `terminology` solo conoce `shared`. Presupuesto en `TerminologyApiIT` (300 conceptos, 100 KB gzip por idioma y dominio) | `terminology`, tests |
 | F1b ✅ | Enmiendas del 2026-12-04 con el frontend: texto plano (CHECK `<`/`>`, `V2026_12_04_02`), 400 `TERMINOLOGY_INVALID_CONCEPT_ID`, 500 `TERMINOLOGY_INTERNAL_ERROR`, `terminology-concepts.v1.json` y `SHA256SUMS` con sus pruebas (ver ADR-0049 D4/D6) | `terminology`, contrato |
-| F2 | `terminology.api` (solo tipos del JDK). `CorporateActionType.conceptId()` y `typeConceptId` en su DTO, con la prueba en `marketdata` contra el catálogo (D3 y su enmienda C1) | `terminology`, `marketdata` |
+| F2 ✅ | `CorporateActionType.conceptId()` (`Optional`; hoy solo `SPLIT → fin.corporateAction.split`, en `draft`). `CorporateActionTypeConceptTest` contra el artefacto publicado. Regla ArchUnit en `marketdata`: todo DTO o clase de `inbound` con un campo `CorporateActionType` lleva `<campo>ConceptId` (String). Hoy ninguna respuesta expone el tipo, así que no hay DTO que cambiar. `terminology.api` se pospone hasta tener un consumidor en ejecución (enmienda de D3) | `marketdata`, tests |
+| F2b | Conceptos para `DIVIDEND`, `MERGER`, `TENDER_OFFER`, `DELISTING`, `BANKRUPTCY` y `SPINOFF`, y aprobación del PO de `fin.corporateAction.split`, cuando una pantalla los muestre | `terminology` (migración), `marketdata` |
 | F3 | `concept_mapping` SKOS (D5) y campo opcional `mappings` en `GET /concepts/{id}` (cambio aditivo, versión menor) | `terminology`, contrato OpenAPI |
 | F4 | Módulo `filings`, solo cuando exista un requisito de producto | nuevo módulo |
 
