@@ -1,0 +1,618 @@
+openapi: 3.1.0
+info:
+  title: Portfolio Workspaces API (ADR-0052 / FDRS F0 Sign-off)
+  version: 1.0.0
+  description: >
+    Contrato OpenAPI para el gestor de espacios de trabajo de portafolios
+    (`/api/v1/me/portfolios`) y el acotamiento por `portfolioId` de las
+    consultas y altas existentes en `portfolio`, `transaction`,
+    `statementimport` y `user`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+
+paths:
+  /me/portfolios:
+    get:
+      summary: Listar portafolios activos del usuario con totales y Overview
+      tags: [Portfolio Workspaces]
+      responses:
+        "200":
+          description: Lista ordenada de portafolios activos + total consolidado Overview
+          headers:
+            Cache-Control:
+              schema: { type: string, example: private }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioListResponse"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      summary: Crear un portafolio manual (idempotente)
+      tags: [Portfolio Workspaces]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePortfolioRequest"
+      responses:
+        "201":
+          description: Portafolio creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "409":
+          description: PORTFOLIO_NAME_TAKEN | PORTFOLIO_LIMIT_REACHED | IDEMPOTENCY_CONFLICT
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /me/portfolios/{id}:
+    get:
+      summary: Obtener detalle de un portafolio activo del usuario
+      tags: [Portfolio Workspaces]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioPathId"
+      responses:
+        "200":
+          description: Portafolio encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+    patch:
+      summary: Actualizar nombre, icono, color o inclusión en Overview
+      tags: [Portfolio Workspaces]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioPathId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePortfolioRequest"
+      responses:
+        "200":
+          description: Portafolio actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+        "409": { $ref: "#/components/responses/ProblemDetail" }
+    delete:
+      summary: Borrado lógico del portafolio y sus transacciones (retención 30 días)
+      tags: [Portfolio Workspaces]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioPathId"
+      responses:
+        "200":
+          description: Portafolio eliminado lógicamente; devuelve deletedAt para soporte de Deshacer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletePortfolioResponse"
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+        "409":
+          description: PORTFOLIO_LAST_ONE
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /me/portfolios/{id}/restore:
+    post:
+      summary: Restaurar un portafolio recientemente eliminado (Deshacer)
+      tags: [Portfolio Workspaces]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioPathId"
+      responses:
+        "200":
+          description: Portafolio, orden, estrella predeterminada y transacciones restauradas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+        "409":
+          description: PORTFOLIO_NAME_TAKEN | PORTFOLIO_LIMIT_REACHED
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /me/portfolios/order:
+    put:
+      summary: Reordenar los portafolios activos del usuario
+      tags: [Portfolio Workspaces]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderPortfoliosRequest"
+      responses:
+        "204": { description: Orden actualizado }
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+
+  /me/portfolios/default:
+    put:
+      summary: Establecer el portafolio predeterminado del usuario
+      tags: [Portfolio Workspaces]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetDefaultPortfolioRequest"
+      responses:
+        "204": { description: Predeterminado actualizado }
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+
+  /me/portfolios/last-active:
+    put:
+      summary: Guardar el último alcance activo del usuario (UUID o overview)
+      tags: [Portfolio Workspaces]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetLastActivePortfolioRequest"
+      responses:
+        "204": { description: Último contexto guardado }
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+
+  /me/portfolio:
+    get:
+      summary: Posiciones por alcance (Overview agrega por instrumento con portfolios[]; Portafolio lista posiciones propias)
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Lista de posiciones del alcance
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PortfolioEntryResponse"
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+
+  /me/portfolio/{assetSymbol}:
+    get:
+      summary: Detalle de posición por símbolo y alcance
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: assetSymbol
+          in: path
+          required: true
+          schema: { type: string }
+        - name: currency
+          in: query
+          required: false
+          schema: { type: string }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Posición del instrumento en el alcance
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioEntryResponse"
+        "404":
+          description: PORTFOLIO_NOT_FOUND o PORTFOLIO_ENTRY_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /me/portfolio/summary:
+    get:
+      summary: Resumen Total Return por alcance (realizedPnl y unrealizedPnl siempre presentes)
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Resumen del alcance con eco `scope`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioSummaryResponse"
+
+  /me/portfolio/history:
+    get:
+      summary: Serie histórica consolidada por alcance (con assetTypes como filtro)
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: range
+          in: query
+          schema: { type: string, default: 1M }
+        - name: assetTypes
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Serie histórica con `meta.scope` y header `X-Portfolio-Scope`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/portfolio/{portfolioId}/holdings-performance:
+    get:
+      summary: Performance histórica por alcance (UUID u overview; compatibilidad temporal assetType en F1)
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: portfolioId
+          in: path
+          required: true
+          description: |
+            UUID del portafolio u `overview`. Durante la transición (hasta F4, con
+            `portfolio.legacy-asset-type-scope.enabled=true`) también acepta, de forma obsoleta:
+            un `assetType` legado (filtra por tipo) y los alias `ALL` / `DEFAULT` (equivalen a
+            `overview`). En esos casos responde `X-Portfolio-Scope: overview` y `Deprecation: true`.
+            Clientes nuevos no deben enviarlos.
+          schema: { type: string }
+        - name: period
+          in: query
+          schema: { type: string, default: ALL }
+      responses:
+        "200":
+          description: Serie de performance con `scope` y header `X-Portfolio-Scope`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+        "400": { $ref: "#/components/responses/ProblemDetail" }
+        "404": { $ref: "#/components/responses/PortfolioNotFound" }
+
+  /me/portfolio/daily-summary:
+    get:
+      summary: Resumen del día por alcance
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Resumen diario con `scope` y header `X-Portfolio-Scope`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/portfolio/assets/{symbol}/history:
+    get:
+      summary: Serie histórica de posición por símbolo y alcance (FDR-08)
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema: { type: string }
+        - name: range
+          in: query
+          schema: { type: string, default: 6M }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Serie de valor de posición (`measure = POSITION_VALUE`, `meta.currency`, `meta.scope`)
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/portfolio/assets/{symbol}/markers:
+    get:
+      summary: Marcadores BUY/SELL del instrumento acotados por alcance
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema: { type: string }
+        - name: range
+          in: query
+          schema: { type: string, default: 6M }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Marcadores filtrados al alcance
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/portfolio/realized:
+    get:
+      summary: P&L realizado por alcance
+      tags: [Scoped Portfolio Queries]
+      parameters:
+        - name: range
+          in: query
+          schema: { type: string, default: 180 }
+        - name: method
+          in: query
+          schema: { type: string, enum: [AVERAGE_COST, FIFO], default: AVERAGE_COST }
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Serie de P&L realizado acotada al alcance
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/transactions:
+    get:
+      summary: Listar transacciones del usuario acotadas por alcance
+      tags: [Transactions]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+        - name: assetSymbol
+          in: query
+          schema: { type: string }
+        - name: assetType
+          in: query
+          schema: { type: string }
+        - name: transactionType
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Cada transacción incluye `portfolioId`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /me/dividends:
+    get:
+      summary: Listar dividendos recibidos acotados por alcance
+      tags: [Transactions]
+      parameters:
+        - $ref: "#/components/parameters/PortfolioIdQuery"
+      responses:
+        "200":
+          description: Cada dividendo incluye `portfolioId`
+          headers:
+            X-Portfolio-Scope: { $ref: "#/components/headers/PortfolioScopeHeader" }
+
+  /users/me:
+    get:
+      summary: Perfil del usuario incluyendo lastActivePortfolioId (FDR-15)
+      tags: [Users]
+      responses:
+        "200":
+          description: Usuario autenticado con `lastActivePortfolioId` (`uuid | "overview" | null`)
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  headers:
+    PortfolioScopeHeader:
+      description: Alcance resuelto por el servidor (`overview` o UUID del portafolio)
+      schema:
+        type: string
+        example: overview
+
+  parameters:
+    PortfolioPathId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PortfolioIdQuery:
+      name: portfolioId
+      in: query
+      required: false
+      description: UUID del portafolio u `overview`. Si se omite durante la transición equivale a `overview`.
+      schema:
+        type: string
+        example: overview
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave idempotente (también se acepta `X-Idempotency-Key` en transición)
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: No autenticado
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    PortfolioNotFound:
+      description: Portafolio inexistente, ajeno o eliminado (`PORTFOLIO_NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    ProblemDetail:
+      description: RFC 9457 Problem Detail
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+
+  schemas:
+    PortfolioIcon:
+      oneOf:
+        - type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [GENERATED] }
+        - type: object
+          required: [type, emoji]
+          properties:
+            type: { type: string, enum: [EMOJI] }
+            emoji:
+              type: string
+              enum: ["💼", "🏦", "📈", "🌱", "🎯", "🛡️", "⚡", "🏠", "🎓", "🧭", "💎", "🔭"]
+    PortfolioSummarySnapshot:
+      type: object
+      required: [marketValue, currency]
+      properties:
+        marketValue: { type: number, example: 981.09 }
+        currency: { type: string, example: USD }
+        change24hPercent: { type: [number, "null"], example: 1.42 }
+        unrealizedPnlPercent: { type: [number, "null"], example: 42.58 }
+    Portfolio:
+      type: object
+      required: [id, name, icon, colorToken, isDefault, includeInOverview, sortOrder, createdAt, transactionCount, positionCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 40 }
+        icon: { $ref: "#/components/schemas/PortfolioIcon" }
+        colorToken: { type: integer, minimum: 1, maximum: 12 }
+        isDefault: { type: boolean }
+        includeInOverview: { type: boolean }
+        sortOrder: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        transactionCount: { type: integer, minimum: 0 }
+        positionCount: { type: integer, minimum: 0 }
+        summary:
+          oneOf:
+            - $ref: "#/components/schemas/PortfolioSummarySnapshot"
+            - type: "null"
+    OverviewSummary:
+      type: object
+      required: [marketValue, currency, includedCount, totalCount]
+      properties:
+        marketValue: { type: number, example: 1326.04 }
+        currency: { type: string, example: USD }
+        includedCount: { type: integer }
+        totalCount: { type: integer }
+    PortfolioListResponse:
+      type: object
+      required: [items, total, max, overview, presentation]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Portfolio" }
+        total: { type: integer, minimum: 0, example: 3 }
+        max: { type: integer, example: 50 }
+        overview: { $ref: "#/components/schemas/OverviewSummary" }
+        presentation: { type: object }
+    CreatePortfolioRequest:
+      type: object
+      required: [name, icon, colorToken]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        icon: { $ref: "#/components/schemas/PortfolioIcon" }
+        colorToken: { type: integer, minimum: 1, maximum: 12 }
+    UpdatePortfolioRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        icon: { $ref: "#/components/schemas/PortfolioIcon" }
+        colorToken: { type: integer, minimum: 1, maximum: 12 }
+        includeInOverview: { type: boolean }
+    ReorderPortfoliosRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: { type: string, format: uuid }
+    SetDefaultPortfolioRequest:
+      type: object
+      required: [portfolioId]
+      properties:
+        portfolioId: { type: string, format: uuid }
+    SetLastActivePortfolioRequest:
+      type: object
+      required: [portfolioId]
+      properties:
+        portfolioId: { type: string, example: overview }
+    DeletePortfolioResponse:
+      type: object
+      required: [id, deletedAt]
+      properties:
+        id: { type: string, format: uuid }
+        deletedAt: { type: string, format: date-time }
+    PortfolioScopeView:
+      type: object
+      required: [kind, portfolioId]
+      properties:
+        kind: { type: string, enum: [OVERVIEW, PORTFOLIO] }
+        portfolioId: { type: [string, "null"], format: uuid }
+    PortfolioBreakdownItem:
+      type: object
+      required: [portfolioId, quantity, marketValue]
+      properties:
+        portfolioId: { type: string, format: uuid }
+        quantity: { type: string }
+        marketValue: { type: string }
+    PortfolioEntryResponse:
+      type: object
+      properties:
+        portfolioEntryId: { type: [string, "null"], format: uuid }
+        assetSymbol: { type: string }
+        assetType: { type: string }
+        totalQuantity: { type: number }
+        averagePricePerUnit: { type: number }
+        currentValue: { type: number }
+        lastPrice: { type: [number, "null"] }
+        lastPriceAsOf: { type: [string, "null"], format: date-time }
+        change24hPercent: { type: [number, "null"] }
+        portfolios:
+          type: array
+          items: { $ref: "#/components/schemas/PortfolioBreakdownItem" }
+    PortfolioSummaryResponse:
+      type: object
+      required: [realizedPnl, unrealizedPnl, scope, presentation]
+      properties:
+        costBasis: { type: number }
+        allTimeProfit: { type: number }
+        allTimeProfitPercent: { type: number }
+        dividendIncome: { type: number }
+        totalReturn: { type: number }
+        totalReturnPercent: { type: number }
+        realizedPnl: { type: number }
+        unrealizedPnl: { type: number }
+        scope: { $ref: "#/components/schemas/PortfolioScopeView" }
+        presentation: { type: object }
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail, errorCode]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errorCode:
+          type: string
+          enum:
+            - PORTFOLIO_SCOPE_INVALID
+            - PORTFOLIO_REQUIRED
+            - PORTFOLIO_NOT_FOUND
+            - PORTFOLIO_ENTRY_NOT_FOUND
+            - INSUFFICIENT_POSITION
+            - PORTFOLIO_NAME_TAKEN
+            - PORTFOLIO_LIMIT_REACHED
+            - PORTFOLIO_LAST_ONE
+            - IDEMPOTENCY_CONFLICT
+        traceId: { type: string }
+        timestamp: { type: string, format: date-time }
+        extensions:
+          type: object
+          additionalProperties: true

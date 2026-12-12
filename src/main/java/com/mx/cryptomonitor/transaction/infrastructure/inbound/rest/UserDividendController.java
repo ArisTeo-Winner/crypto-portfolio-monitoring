@@ -9,8 +9,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
 import com.mx.cryptomonitor.transaction.application.dto.response.UserDividendResponse;
 import com.mx.cryptomonitor.transaction.application.port.in.GetUserDividendsUseCase;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
@@ -33,8 +35,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class UserDividendController {
 
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
+
   private final GetUserDividendsUseCase getUserDividendsUseCase;
   private final CurrentUserPort currentUserPort;
+  private final PortfolioLookupPort portfolioLookupPort;
 
   @Operation(
       summary = "Listar los dividendos recibidos por el usuario autenticado",
@@ -60,10 +65,13 @@ public class UserDividendController {
       })
   @GetMapping
   public ResponseEntity<List<UserDividendResponse>> getUserDividends(
+      @RequestParam(value = "portfolioId", required = false) String portfolioId,
       Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
+    String scopeHeader = portfolioLookupPort.resolveReadScope(userId, portfolioId).headerValue();
     return ResponseEntity.ok()
         .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePrivate())
-        .body(getUserDividendsUseCase.getUserDividends(userId));
+        .header(SCOPE_HEADER, scopeHeader)
+        .body(getUserDividendsUseCase.getUserDividends(userId, portfolioId));
   }
 }

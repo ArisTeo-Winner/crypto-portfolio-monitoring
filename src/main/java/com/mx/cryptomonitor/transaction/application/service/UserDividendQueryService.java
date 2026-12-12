@@ -13,13 +13,12 @@ import org.springframework.stereotype.Service;
 
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort.AssetDisplay;
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
 import com.mx.cryptomonitor.transaction.application.dto.response.UserDividendResponse;
 import com.mx.cryptomonitor.transaction.application.port.in.GetUserDividendsUseCase;
 import com.mx.cryptomonitor.transaction.domain.model.DividendDetail;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.DividendDetailRepository;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Read-model de ingresos por dividendo del usuario (ADR-0029). Lee los dividendos ya recibidos
@@ -27,17 +26,59 @@ import lombok.RequiredArgsConstructor;
  * catalogo. No recalcula nada: el accrual (ADR-0024/0027) ya dejo el monto por usuario.
  */
 @Service
-@RequiredArgsConstructor
 public class UserDividendQueryService implements GetUserDividendsUseCase {
 
   private static final int SHARES_SCALE = 8;
 
   private final DividendDetailRepository dividendDetailRepository;
   private final AssetCatalogQueryPort assetCatalogQueryPort;
+  private final PortfolioLookupPort portfolioLookupPort;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public UserDividendQueryService(
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      org.springframework.beans.factory.ObjectProvider<PortfolioLookupPort> portfolioLookupPort) {
+    this(
+        dividendDetailRepository,
+        assetCatalogQueryPort,
+        portfolioLookupPort == null ? null : portfolioLookupPort.getIfAvailable());
+  }
+
+  public UserDividendQueryService(
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort) {
+    this(dividendDetailRepository, assetCatalogQueryPort, (PortfolioLookupPort) null);
+  }
+
+  private UserDividendQueryService(
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      PortfolioLookupPort portfolioLookupPort) {
+    this.dividendDetailRepository = dividendDetailRepository;
+    this.assetCatalogQueryPort = assetCatalogQueryPort;
+    this.portfolioLookupPort = portfolioLookupPort;
+  }
 
   @Override
   public List<UserDividendResponse> getUserDividends(UUID userId) {
-    List<DividendDetail> details = dividendDetailRepository.findUserDividends(userId, now());
+    return getUserDividends(userId, null);
+  }
+
+  @Override
+  public List<UserDividendResponse> getUserDividends(UUID userId, String portfolioId) {
+    List<DividendDetail> details;
+    if (portfolioLookupPort != null) {
+      List<UUID> portfolioIds =
+          portfolioLookupPort.resolveReadScope(userId, portfolioId).portfolioIds();
+      details =
+          portfolioIds.isEmpty()
+              ? List.of()
+              : dividendDetailRepository.findUserDividendsByPortfolioIds(
+                  userId, portfolioIds, now());
+    } else {
+      details = dividendDetailRepository.findUserDividends(userId, now());
+    }
     if (details.isEmpty()) {
       return List.of();
     }
@@ -76,7 +117,8 @@ public class UserDividendQueryService implements GetUserDividendsUseCase {
         // ADR-0045 F3: lo recibido es el neto del comprobante si existe; si no, bruto − retención.
         tx.settledCash(detail.getTaxWithheld()),
         detail.getDividendType() == null ? null : detail.getDividendType().name(),
-        tx.pricingCurrency());
+        tx.pricingCurrency(),
+        tx.getPortfolioId());
   }
 
   private static BigDecimal orZero(BigDecimal value) {

@@ -6,11 +6,14 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketZoneQueryPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioEntryPort;
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioTransactionCommand;
 import com.mx.cryptomonitor.shared.identity.ListingMarkets;
 import com.mx.cryptomonitor.transaction.application.dto.request.TransactionRequest;
@@ -27,12 +30,10 @@ import com.mx.cryptomonitor.user.domain.exception.UserNotFoundException;
 import com.mx.cryptomonitor.user.domain.model.User;
 import com.mx.cryptomonitor.user.domain.repository.UserRepository;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class PortfolioTransactionRegistrationAdapter implements TransactionRegistrationPort {
 
   private final UserRepository userRepository;
@@ -41,6 +42,60 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
   private final TransactionMapper transactionMapper;
   private final MarketZoneQueryPort marketZoneQuery;
   private final TransactionListingIdentityService listingIdentity;
+  private final PortfolioLookupPort portfolioLookupPort;
+
+  @Autowired
+  public PortfolioTransactionRegistrationAdapter(
+      UserRepository userRepository,
+      PortfolioEntryPort portfolioEntryPort,
+      TransactionRepository transactionRepository,
+      TransactionMapper transactionMapper,
+      MarketZoneQueryPort marketZoneQuery,
+      TransactionListingIdentityService listingIdentity,
+      ObjectProvider<PortfolioLookupPort> portfolioLookupPort) {
+    this(
+        userRepository,
+        portfolioEntryPort,
+        transactionRepository,
+        transactionMapper,
+        marketZoneQuery,
+        listingIdentity,
+        portfolioLookupPort == null ? null : portfolioLookupPort.getIfAvailable());
+  }
+
+  public PortfolioTransactionRegistrationAdapter(
+      UserRepository userRepository,
+      PortfolioEntryPort portfolioEntryPort,
+      TransactionRepository transactionRepository,
+      TransactionMapper transactionMapper,
+      MarketZoneQueryPort marketZoneQuery,
+      TransactionListingIdentityService listingIdentity) {
+    this(
+        userRepository,
+        portfolioEntryPort,
+        transactionRepository,
+        transactionMapper,
+        marketZoneQuery,
+        listingIdentity,
+        (PortfolioLookupPort) null);
+  }
+
+  private PortfolioTransactionRegistrationAdapter(
+      UserRepository userRepository,
+      PortfolioEntryPort portfolioEntryPort,
+      TransactionRepository transactionRepository,
+      TransactionMapper transactionMapper,
+      MarketZoneQueryPort marketZoneQuery,
+      TransactionListingIdentityService listingIdentity,
+      PortfolioLookupPort portfolioLookupPort) {
+    this.userRepository = userRepository;
+    this.portfolioEntryPort = portfolioEntryPort;
+    this.transactionRepository = transactionRepository;
+    this.transactionMapper = transactionMapper;
+    this.marketZoneQuery = marketZoneQuery;
+    this.listingIdentity = listingIdentity;
+    this.portfolioLookupPort = portfolioLookupPort;
+  }
 
   @Override
   @Transactional
@@ -53,10 +108,16 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
             .findById(userId)
             .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado: " + userId));
 
-    UUID portfolioEntryId =
-        portfolioEntryPort.applyTransaction(userId, toPortfolioTransactionCommand(request));
+    UUID portfolioId =
+        portfolioLookupPort != null
+            ? portfolioLookupPort.resolveTargetPortfolioId(userId, request.portfolioId(), false)
+            : request.portfolioId();
 
-    Transaction transaction = createTransaction(request, user, portfolioEntryId);
+    UUID portfolioEntryId =
+        portfolioEntryPort.applyTransaction(
+            userId, toPortfolioTransactionCommand(request, portfolioId));
+
+    Transaction transaction = createTransaction(request, user, portfolioEntryId, portfolioId);
     listingIdentity.stampOnRegistration(transaction);
     transactionRepository.save(transaction);
     listingIdentity.requestAfterRegistration(transaction);
@@ -111,7 +172,8 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
     }
   }
 
-  private PortfolioTransactionCommand toPortfolioTransactionCommand(TransactionRequest request) {
+  private PortfolioTransactionCommand toPortfolioTransactionCommand(
+      TransactionRequest request, UUID portfolioId) {
 
     return new PortfolioTransactionCommand(
         request.assetSymbol(),
@@ -121,14 +183,16 @@ public class PortfolioTransactionRegistrationAdapter implements TransactionRegis
         request.quantity(),
         request.totalValue(),
         request.pricePerUnit(),
-        request.currency());
+        request.currency(),
+        portfolioId);
   }
 
   private Transaction createTransaction(
-      TransactionRequest request, User user, UUID portfolioEntryId) {
+      TransactionRequest request, User user, UUID portfolioEntryId, UUID portfolioId) {
     Transaction transaction = transactionMapper.toEntity(request);
     transaction.setUser(user);
     transaction.setPortfolioEntryId(portfolioEntryId);
+    transaction.setPortfolioId(portfolioId);
     transaction.setTransactionDate(request.transactionDate());
     transaction.setTotalValue(request.totalValue());
     transaction.setTransferType(request.transferType());

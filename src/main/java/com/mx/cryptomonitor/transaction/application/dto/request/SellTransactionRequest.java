@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.OptBoolean;
@@ -42,7 +43,54 @@ public record SellTransactionRequest(
     @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
     // ADR-0045 D1: total liquidado del comprobante, opcional. Si viene, es el costo (compra) o lo
     // recibido (venta) y la comision mostrada se ajusta para cuadrar con el.
-    @Positive(message = "El total liquidado debe ser mayor que cero") BigDecimal settledAmount) {
+    @Positive(message = "El total liquidado debe ser mayor que cero") BigDecimal settledAmount,
+    UUID portfolioId) {
+
+  /** Compat: sin portfolioId (transición B4 / tests). */
+  public SellTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      BigDecimal fee,
+      OffsetDateTime transactionDate,
+      String notes,
+      String assetName,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal faceValue,
+      LocalDate maturityDate,
+      BigDecimal couponRate,
+      Boolean autoReinvestment,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees,
+      LocalDateTime localExecutionTime,
+      BigDecimal settledAmount) {
+    this(
+        assetSymbol,
+        assetType,
+        quantity,
+        pricePerUnit,
+        fee,
+        transactionDate,
+        notes,
+        assetName,
+        exchange,
+        broker,
+        currency,
+        faceValue,
+        maturityDate,
+        couponRate,
+        autoReinvestment,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        localExecutionTime,
+        settledAmount,
+        null);
+  }
 
   /** Compat: sin total liquidado. */
   public SellTransactionRequest(

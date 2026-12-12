@@ -33,6 +33,7 @@ import lombok.NoArgsConstructor;
 
 @Data
 @Entity
+@org.hibernate.annotations.SQLRestriction("deleted_at IS NULL")
 @Table(name = "transaction")
 @NoArgsConstructor
 @AllArgsConstructor
@@ -50,6 +51,14 @@ public class Transaction {
 
   @Column(name = "portfolio_entry_id", nullable = false)
   private UUID portfolioEntryId;
+
+  // ADR-0052: espacio de trabajo dueño de la operación (NOT NULL en Flyway).
+  @Column(name = "portfolio_id")
+  private UUID portfolioId;
+
+  // ADR-0052 R8: borrado lógico coordinado con el portafolio; excluido de toda lectura.
+  @Column(name = "deleted_at")
+  private OffsetDateTime deletedAt;
 
   @Column(name = "asset_symbol", nullable = false, length = 10)
   private String assetSymbol;

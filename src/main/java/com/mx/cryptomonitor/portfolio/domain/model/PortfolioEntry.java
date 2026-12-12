@@ -29,7 +29,7 @@ import lombok.NoArgsConstructor;
 @Table(
     name = "portfolio_entry",
     uniqueConstraints =
-        @UniqueConstraint(columnNames = {"user_id", "asset_symbol", "position_currency"}))
+        @UniqueConstraint(columnNames = {"portfolio_id", "asset_symbol", "position_currency"}))
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -42,6 +42,11 @@ public class PortfolioEntry {
 
   @Column(name = "user_id", nullable = false)
   private UUID userId;
+
+  // ADR-0052: espacio de trabajo dueño de la posición. NOT NULL en Flyway; nullable en el mapeo
+  // hasta que toda la proyección sea por portafolio (F1b).
+  @Column(name = "portfolio_id")
+  private UUID portfolioId;
 
   @Column(name = "asset_symbol", nullable = false, length = 10)
   private String assetSymbol;

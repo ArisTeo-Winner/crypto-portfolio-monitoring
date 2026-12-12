@@ -123,14 +123,27 @@ class AssetTypeDataMigrationIT {
               + " VALUES ('"
               + userId
               + "', 'diviuniqueuser', 'divi-unique@example.com', now(), now())");
+      // R3b (ADR-0052): sin portafolio el trigger rechaza la fila; se crea uno explícito.
+      UUID portfolioId = UUID.randomUUID();
       stmt.execute(
-          "INSERT INTO transaction (transaction_id, user_id, portfolio_entry_id, asset_symbol,"
-              + " asset_type, transaction_type, quantity, price_per_unit, total_value,"
-              + " created_at, updated_at)"
+          "INSERT INTO portfolios (portfolio_id, user_id, name, icon_type, color_token,"
+              + " is_default, was_default, include_in_overview, sort_order, created_at,"
+              + " updated_at)"
+              + " VALUES ('"
+              + portfolioId
+              + "', '"
+              + userId
+              + "', 'Mi portafolio', 'GENERATED', 1, true, false, true, 0, now(), now())");
+      stmt.execute(
+          "INSERT INTO transaction (transaction_id, user_id, portfolio_id, portfolio_entry_id,"
+              + " asset_symbol, asset_type, transaction_type, quantity, price_per_unit,"
+              + " total_value, created_at, updated_at)"
               + " VALUES ('"
               + transactionId
               + "', '"
               + userId
+              + "', '"
+              + portfolioId
               + "', '"
               + UUID.randomUUID()
               + "', 'AAPL', 'STOCK', 'DIVIDEND', 0, 0, 50, now(), now())");

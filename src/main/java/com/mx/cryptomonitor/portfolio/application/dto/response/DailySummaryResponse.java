@@ -20,7 +20,20 @@ public record DailySummaryResponse(
     List<String> missingPreviousClose,
     MoneyPresentation presentation,
     Totals totals,
-    List<Group> groups) {
+    List<Group> groups,
+    PortfolioScopeView scope) {
+
+  /** Compat: sin eco de scope (tests previos a ADR-0052). */
+  public DailySummaryResponse(
+      Instant asOf,
+      String status,
+      boolean complete,
+      List<String> missingPreviousClose,
+      MoneyPresentation presentation,
+      Totals totals,
+      List<Group> groups) {
+    this(asOf, status, complete, missingPreviousClose, presentation, totals, groups, null);
+  }
 
   /**
    * La cascada del D4: {@code previousValue + purchases − sales + priceMove + tradingResult −

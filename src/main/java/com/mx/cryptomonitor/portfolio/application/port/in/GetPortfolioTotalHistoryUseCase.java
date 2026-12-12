@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.portfolio.application.port.in;
 import java.util.UUID;
 
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioHistoryResult;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 
 public interface GetPortfolioTotalHistoryUseCase {
 
@@ -20,4 +21,9 @@ public interface GetPortfolioTotalHistoryUseCase {
    */
   PortfolioHistoryResult getTotalHistory(
       UUID userId, String range, String assetTypes, String baseCurrency);
+
+  default PortfolioHistoryResult getTotalHistory(
+      UUID userId, PortfolioScope scope, String range, String assetTypes, String baseCurrency) {
+    return getTotalHistory(userId, range, assetTypes, baseCurrency);
+  }
 }

@@ -33,6 +33,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.jayway.jsonpath.JsonPath;
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
 import com.mx.cryptomonitor.marketdata.application.port.out.FxRatePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.TradingSessionQueryPort;
@@ -44,6 +46,7 @@ import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResol
 import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver.PriceSource;
 import com.mx.cryptomonitor.portfolio.application.service.CurrentAssetPriceResolver.QuotedPrice;
 import com.mx.cryptomonitor.portfolio.application.service.DailyPriceHistoryStore;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.application.service.PriceListing;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
@@ -85,6 +88,7 @@ class DailySummaryIT extends InfraIntegrationTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private UserRepository userRepository;
   @Autowired private TransactionRepository transactionRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
   @Autowired private FxRateDailyRepository fxRateDailyRepository;
 
   @MockitoBean private FxRatePort fxRatePort;
@@ -289,6 +293,7 @@ class DailySummaryIT extends InfraIntegrationTest {
     BigDecimal unit = new BigDecimal(price);
     return Transaction.builder()
         .user(user)
+        .portfolioId(defaultPortfolio(user))
         .portfolioEntryId(UUID.randomUUID())
         .assetSymbol(symbol)
         .assetType(type)
@@ -324,5 +329,11 @@ class DailySummaryIT extends InfraIntegrationTest {
         new TestingAuthenticationToken(user.getEmail(), null, "ROLE_USER");
     token.setAuthenticated(true);
     return token;
+  }
+
+  // ADR-0052: toda transacción pertenece a un portafolio. El esquema de prueba (ddl-auto) no
+  // trae el NOT NULL de Flyway, así que la semilla lo asigna como lo haría un alta real.
+  private UUID defaultPortfolio(User owner) {
+    return DefaultPortfolioSeeder.seed(portfolioRepository, owner.getId()).getPortfolioId();
   }
 }

@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.transaction.infrastructure.inbound.rest;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
 import com.mx.cryptomonitor.transaction.application.dto.request.BuyTransactionRequest;
 import com.mx.cryptomonitor.transaction.application.dto.request.DividendTransactionRequest;
 import com.mx.cryptomonitor.transaction.application.dto.request.SellTransactionRequest;
@@ -46,10 +48,12 @@ import lombok.extern.slf4j.Slf4j;
 public class TransactionController {
 
   private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
 
   private final TransactionCommandUseCase transactionCommandUseCase;
   private final TransactionQueryUseCase transactionQueryUseCase;
   private final CurrentUserPort currentUserPort;
+  private final PortfolioLookupPort portfolioLookupPort;
 
   /**
    * Endpoint para registrar transacciones. Ejemplo de uso: POST
@@ -318,6 +322,7 @@ public class TransactionController {
       })
   @GetMapping
   public ResponseEntity<List<TransactionResponse>> getUserTransactions(
+      @RequestParam(value = "portfolioId", required = false) String portfolioId,
       @Parameter(
               description = "Símbolo del activo a filtrar. Opcional.",
               required = false,
@@ -338,11 +343,15 @@ public class TransactionController {
           String transactionType,
       Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
+    String scopeHeader = portfolioLookupPort.resolveReadScope(userId, portfolioId).headerValue();
 
     List<TransactionResponse> transactions =
         transactionQueryUseCase.getTransactionsUser(
-            userId, assetSymbol, assetType, transactionType);
-    return ResponseEntity.ok(transactions);
+            userId, portfolioId, assetSymbol, assetType, transactionType);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scopeHeader)
+        .body(transactions);
   }
 
   @GetMapping("/details/{transactionId}")

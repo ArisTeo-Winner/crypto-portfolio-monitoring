@@ -41,10 +41,17 @@ public class DriveWealthImportService implements ImportDriveWealthConfirmationsU
   @Override
   public List<StatementImportResult> importConfirmations(
       UUID userId, List<UploadedDocument> documents) {
-    return documents.stream().map(document -> importOne(userId, document)).toList();
+    return importConfirmations(userId, documents, null);
   }
 
-  private StatementImportResult importOne(UUID userId, UploadedDocument document) {
+  @Override
+  public List<StatementImportResult> importConfirmations(
+      UUID userId, List<UploadedDocument> documents, UUID portfolioId) {
+    return documents.stream().map(document -> importOne(userId, portfolioId, document)).toList();
+  }
+
+  private StatementImportResult importOne(
+      UUID userId, UUID portfolioId, UploadedDocument document) {
     ParsedConfirmationRow row;
     try {
       row = confirmationParser.parse(document.content());
@@ -93,7 +100,9 @@ public class DriveWealthImportService implements ImportDriveWealthConfirmationsU
               row.otherFees(),
               row.netAmount(),
               ImportedBrokerKind.DRIVEWEALTH,
-              row.settleDate());
+              row.settleDate(),
+              null,
+              portfolioId);
       TransactionResponse response =
           transactionCommandUseCase.registerImportedStockTransaction(
               userId, request, idempotencyKey);

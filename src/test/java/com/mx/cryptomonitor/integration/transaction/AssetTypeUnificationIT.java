@@ -31,7 +31,7 @@ class AssetTypeUnificationIT extends UserModuleIntegrationTest {
 
   @Test
   void governmentBondAssetTypeIsAcceptedForBuyTransaction() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -56,7 +56,7 @@ class AssetTypeUnificationIT extends UserModuleIntegrationTest {
 
   @Test
   void indexAssetTypeIsRejectedForBuyTransaction() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -81,7 +81,7 @@ class AssetTypeUnificationIT extends UserModuleIntegrationTest {
 
   @Test
   void legacyBonosValueIsRejectedForBuyTransaction() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """

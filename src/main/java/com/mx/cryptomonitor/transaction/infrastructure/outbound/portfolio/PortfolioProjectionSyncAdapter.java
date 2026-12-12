@@ -44,4 +44,15 @@ public class PortfolioProjectionSyncAdapter implements PortfolioProjectionSyncPo
       return Optional.empty();
     }
   }
+
+  @Override
+  public Optional<UUID> resolvePortfolioEntryId(
+      UUID userId, UUID portfolioId, String assetSymbol, String currency) {
+    try {
+      return portfolioQueryPort.getPortfolioEntryIdByPortfolioAndSymbol(
+          userId, portfolioId, assetSymbol, currency);
+    } catch (EmptyResultDataAccessException ex) {
+      return Optional.empty();
+    }
+  }
 }

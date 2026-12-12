@@ -2,6 +2,7 @@ package com.mx.cryptomonitor.transaction.domain.repository;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +19,11 @@ public interface DividendDetailRepository extends JpaRepository<DividendDetail, 
   /** Idempotencia del accrual (ADR-0014 F3c): un dividendo por usuario/simbolo/ex-date. */
   boolean existsByTransaction_User_IdAndTransaction_AssetSymbolAndExDividendDate(
       UUID userId, String assetSymbol, LocalDate exDividendDate);
+
+  /** Idempotencia del accrual por portafolio (ADR-0014 F3c + ADR-0052 R6). */
+  boolean
+      existsByTransaction_User_IdAndTransaction_PortfolioIdAndTransaction_AssetSymbolAndExDividendDate(
+          UUID userId, UUID portfolioId, String assetSymbol, LocalDate exDividendDate);
 
   /**
    * Retencion por transaccion de los dividendos de un usuario (ADR-0014 F4): carga batch {@code
@@ -40,6 +46,15 @@ public interface DividendDetailRepository extends JpaRepository<DividendDetail, 
           + " ORDER BY t.transactionDate DESC")
   List<DividendDetail> findUserDividends(
       @Param("userId") UUID userId, @Param("cutoff") OffsetDateTime cutoff);
+
+  @Query(
+      "SELECT d FROM DividendDetail d JOIN FETCH d.transaction t"
+          + " WHERE t.user.id = :userId AND t.portfolioId IN :portfolioIds"
+          + " AND t.transactionDate <= :cutoff ORDER BY t.transactionDate DESC")
+  List<DividendDetail> findUserDividendsByPortfolioIds(
+      @Param("userId") UUID userId,
+      @Param("portfolioIds") Collection<UUID> portfolioIds,
+      @Param("cutoff") OffsetDateTime cutoff);
 
   /**
    * Dividendos AUTO-acreditados de un usuario para un símbolo (SPEC reconciliación al borrar). JOIN

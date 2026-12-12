@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.OptBoolean;
@@ -34,7 +35,51 @@ public record TransactionRequest(
     Boolean autoReinvestment,
     // ADR-0013: hora del comprobante en la plaza, sin zona; gana sobre transactionDate. Estricto:
     // con "Z" u offset seria un instante y se rechaza.
-    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime) {
+    @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
+    UUID portfolioId) {
+
+  public TransactionRequest(
+      String assetSymbol,
+      AssetType assetType,
+      String transactionType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      BigDecimal totalValue,
+      OffsetDateTime transactionDate,
+      BigDecimal fee,
+      String notes,
+      String transferType,
+      String assetName,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal faceValue,
+      LocalDate maturityDate,
+      BigDecimal couponRate,
+      Boolean autoReinvestment,
+      LocalDateTime localExecutionTime) {
+    this(
+        assetSymbol,
+        assetType,
+        transactionType,
+        quantity,
+        pricePerUnit,
+        totalValue,
+        transactionDate,
+        fee,
+        notes,
+        transferType,
+        assetName,
+        exchange,
+        broker,
+        currency,
+        faceValue,
+        maturityDate,
+        couponRate,
+        autoReinvestment,
+        localExecutionTime,
+        null);
+  }
 
   public TransactionRequest(
       String assetSymbol,

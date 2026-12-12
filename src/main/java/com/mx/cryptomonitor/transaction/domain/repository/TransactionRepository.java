@@ -23,10 +23,16 @@ public interface TransactionRepository
 
   List<Transaction> findByUserIdOrderByTransactionDateAscCreatedAtAsc(UUID userId);
 
+  List<Transaction> findByUserIdAndPortfolioIdInOrderByTransactionDateAscCreatedAtAsc(
+      UUID userId, Collection<UUID> portfolioIds);
+
   List<Transaction> findByUserIdAndAssetSymbol(UUID userId, String assetSymbol, Sort sort);
 
   List<Transaction> findByUserIdAndAssetSymbolOrderByTransactionDateAscCreatedAtAsc(
       UUID userId, String assetSymbol);
+
+  List<Transaction> findByUserIdAndAssetSymbolAndPortfolioIdInOrderByTransactionDateAscCreatedAtAsc(
+      UUID userId, String assetSymbol, Collection<UUID> portfolioIds);
 
   List<Transaction> findByAssetSymbolOrderByTransactionDateAscCreatedAtAsc(String assetSymbol);
 
@@ -43,6 +49,27 @@ public interface TransactionRepository
       @Param("assetSymbol") String assetSymbol,
       @Param("assetType") AssetType assetType,
       @Param("transactionType") String transactionType);
+
+  @Query("SELECT COUNT(t) FROM Transaction t WHERE t.user.id = :userId AND t.portfolioId = :pid")
+  long countByUserAndPortfolio(@Param("userId") UUID userId, @Param("pid") UUID portfolioId);
+
+  // Nativas: @SQLRestriction ocultaría las filas ya borradas lógicamente al restaurarlas.
+  @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+  @Query(
+      value =
+          "UPDATE transaction SET deleted_at = :at WHERE user_id = :userId"
+              + " AND portfolio_id = :pid AND deleted_at IS NULL",
+      nativeQuery = true)
+  int softDeleteByPortfolio(
+      @Param("userId") UUID userId, @Param("pid") UUID portfolioId, @Param("at") OffsetDateTime at);
+
+  @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+  @Query(
+      value =
+          "UPDATE transaction SET deleted_at = NULL WHERE user_id = :userId"
+              + " AND portfolio_id = :pid AND deleted_at IS NOT NULL",
+      nativeQuery = true)
+  int restoreByPortfolio(@Param("userId") UUID userId, @Param("pid") UUID portfolioId);
 
   @Query("SELECT DISTINCT t.assetSymbol FROM Transaction t WHERE t.currency = 'MXN'")
   List<String> findDistinctMxnSymbols();

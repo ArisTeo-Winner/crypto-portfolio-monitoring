@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +19,7 @@ import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPor
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioMarker;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioMarkerFactory;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 
 @Service
 public class GetPortfolioMarkersService implements GetPortfolioMarkersUseCase {
@@ -27,30 +29,57 @@ public class GetPortfolioMarkersService implements GetPortfolioMarkersUseCase {
   private final TransactionHistoryPort transactionHistoryPort;
   private final StockSplitPort stockSplitPort;
   private final Clock clock;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Autowired
   public GetPortfolioMarkersService(
+      TransactionHistoryPort transactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      ObjectProvider<PortfolioScopeResolver> scopeResolver) {
+    this(
+        transactionHistoryPort,
+        stockSplitPort,
+        Clock.systemUTC(),
+        scopeResolver == null ? null : scopeResolver.getIfAvailable());
+  }
+
+  public GetPortfolioMarkersService(
       TransactionHistoryPort transactionHistoryPort, StockSplitPort stockSplitPort) {
-    this(transactionHistoryPort, stockSplitPort, Clock.systemUTC());
+    this(transactionHistoryPort, stockSplitPort, Clock.systemUTC(), null);
   }
 
   public GetPortfolioMarkersService(TransactionHistoryPort transactionHistoryPort) {
-    this(transactionHistoryPort, NO_SPLITS, Clock.systemUTC());
+    this(transactionHistoryPort, NO_SPLITS, Clock.systemUTC(), null);
   }
 
   public GetPortfolioMarkersService(TransactionHistoryPort transactionHistoryPort, Clock clock) {
-    this(transactionHistoryPort, NO_SPLITS, clock);
+    this(transactionHistoryPort, NO_SPLITS, clock, null);
   }
 
   public GetPortfolioMarkersService(
       TransactionHistoryPort transactionHistoryPort, StockSplitPort stockSplitPort, Clock clock) {
+    this(transactionHistoryPort, stockSplitPort, clock, null);
+  }
+
+  private GetPortfolioMarkersService(
+      TransactionHistoryPort transactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      Clock clock,
+      PortfolioScopeResolver scopeResolver) {
     this.transactionHistoryPort = transactionHistoryPort;
     this.stockSplitPort = stockSplitPort;
     this.clock = clock;
+    this.scopeResolver = scopeResolver;
   }
 
   @Override
   public List<PortfolioMarker> getMarkers(UUID userId, String range, String assetTypes) {
+    return getMarkers(userId, PortfolioScope.overview(), range, assetTypes);
+  }
+
+  @Override
+  public List<PortfolioMarker> getMarkers(
+      UUID userId, PortfolioScope scope, String range, String assetTypes) {
     HoldingsHistoryRange parsedRange = HoldingsHistoryRange.parse(range);
     Instant fromInclusive = Instant.now(clock).minus(Duration.ofDays(parsedRange.days()));
     EnumSet<AssetType> requestedTypes = parseAssetTypes(assetTypes);
@@ -58,7 +87,12 @@ public class GetPortfolioMarkersService implements GetPortfolioMarkersUseCase {
     java.util.Map<String, List<com.mx.cryptomonitor.marketdata.application.port.out.StockSplitData>>
         splitsBySymbol = new java.util.HashMap<>();
 
-    return transactionHistoryPort.getTransactionsByUser(userId).stream()
+    List<PortfolioTransactionSnapshot> snapshots =
+        scopeResolver != null
+            ? transactionHistoryPort.getTransactionsByUserAndPortfolios(
+                userId, scopeResolver.includedPortfolioIds(userId, scope))
+            : transactionHistoryPort.getTransactionsByUser(userId);
+    return snapshots.stream()
         .filter(this::hasTimestamp)
         .filter(this::isBuyOrSell)
         .filter(snapshot -> isInRange(snapshot, fromInclusive))

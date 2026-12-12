@@ -3,6 +3,8 @@ package com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,6 +16,8 @@ import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryP
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioChartPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.mapper.PortfolioResponseMapper;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.security.PortfolioHistoryRateLimiter;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
@@ -27,9 +31,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PortfolioChartController {
 
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
+
   private final PortfolioChartPort portfolioChartPort;
   private final CurrentUserPort currentUserPort;
   private final PortfolioHistoryRateLimiter portfolioHistoryRateLimiter;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Operation(summary = "Obtener curva de equity del portfolio autenticado")
   @GetMapping("/equity/history")
@@ -60,15 +67,22 @@ public class PortfolioChartController {
   @Operation(summary = "Obtener PnL realizado del portfolio autenticado")
   @GetMapping("/realized")
   @PreAuthorize("hasRole('USER')")
-  public List<PortfolioHistoryPointResponse> getRealizedPnl(
+  public ResponseEntity<List<PortfolioHistoryPointResponse>> getRealizedPnl(
       @RequestParam(defaultValue = "180") String range,
       @RequestParam(defaultValue = "AVERAGE_COST") RealizedGainsQueryPort.CostingMethod method,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
-    return portfolioChartPort.getRealizedPnl(userId, range, method).stream()
-        .map(PortfolioResponseMapper::toHistoryPoint)
-        .toList();
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
+    List<PortfolioHistoryPointResponse> body =
+        portfolioChartPort.getRealizedPnl(userId, scope, range, method).stream()
+            .map(PortfolioResponseMapper::toHistoryPoint)
+            .toList();
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(body);
   }
 }

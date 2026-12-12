@@ -12,4 +12,30 @@ public record StatementImportJobResponse(
     String errorMessage,
     int attemptCount,
     OffsetDateTime createdAt,
-    OffsetDateTime completedAt) {}
+    OffsetDateTime completedAt,
+    UUID portfolioId) {
+
+  /** Compat: sin portfolioId (tests previos a ADR-0052). */
+  public StatementImportJobResponse(
+      UUID jobId,
+      String fileName,
+      String jobType,
+      String status,
+      StatementImportResult result,
+      String errorMessage,
+      int attemptCount,
+      OffsetDateTime createdAt,
+      OffsetDateTime completedAt) {
+    this(
+        jobId,
+        fileName,
+        jobType,
+        status,
+        result,
+        errorMessage,
+        attemptCount,
+        createdAt,
+        completedAt,
+        null);
+  }
+}

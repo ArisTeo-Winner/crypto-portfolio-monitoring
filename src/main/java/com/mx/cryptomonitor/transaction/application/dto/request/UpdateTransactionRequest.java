@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.transaction.application.dto.request;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.OptBoolean;
@@ -40,7 +41,40 @@ public record UpdateTransactionRequest(
     @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
     // ADR-0045 D6: total liquidado del comprobante, opcional. Si la edicion cambia cantidad, precio
     // o comision y no lo trae, el neto guardado se borra.
-    @Positive(message = "El total liquidado debe ser mayor que cero") BigDecimal settledAmount) {
+    @Positive(message = "El total liquidado debe ser mayor que cero") BigDecimal settledAmount,
+    UUID portfolioId) {
+
+  /** Compat: sin portfolioId (tests / clientes previos). */
+  public UpdateTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      OffsetDateTime transactionDate,
+      BigDecimal fee,
+      String notes,
+      String transferType,
+      BigDecimal brokerCommission,
+      BigDecimal brokerIva,
+      BigDecimal otherFees,
+      LocalDateTime localExecutionTime,
+      BigDecimal settledAmount) {
+    this(
+        assetSymbol,
+        assetType,
+        quantity,
+        pricePerUnit,
+        transactionDate,
+        fee,
+        notes,
+        transferType,
+        brokerCommission,
+        brokerIva,
+        otherFees,
+        localExecutionTime,
+        settledAmount,
+        null);
+  }
 
   /** Compat: sin total liquidado. */
   public UpdateTransactionRequest(

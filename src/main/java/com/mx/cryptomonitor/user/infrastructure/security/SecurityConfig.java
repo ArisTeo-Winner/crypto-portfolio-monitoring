@@ -155,6 +155,7 @@ public class SecurityConfig {
               authorizeRequests.requestMatchers("/api/v1/users").hasRole("ADMIN");
               authorizeRequests.requestMatchers("/api/v1/users/me").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/portfolio/**").hasRole("USER");
+              authorizeRequests.requestMatchers("/api/v1/me/portfolios/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/transactions/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/dividends/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/sessions/**").hasRole("USER");
@@ -217,8 +218,10 @@ public class SecurityConfig {
             "Accept",
             "Origin",
             "X-Idempotency-Key",
+            "Idempotency-Key",
             "X-Request-Id"));
-    configuration.setExposedHeaders(List.of("Location", "X-Request-Id"));
+    configuration.setExposedHeaders(
+        List.of("Location", "X-Request-Id", "X-Portfolio-Scope", "Deprecation"));
     configuration.setAllowCredentials(true);
     configuration.setMaxAge(3600L);
 

@@ -2,7 +2,10 @@ package com.mx.cryptomonitor.portfolio.application.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +20,7 @@ import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort.ListingStatus;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketCalendarQueryPort;
 import com.mx.cryptomonitor.portfolio.application.dto.response.MoneyPresentation;
+import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioBreakdownItem;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioEntryResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioEntryResponse.MarketSessionView;
 import com.mx.cryptomonitor.portfolio.application.mapper.PortfolioEntryMapper;
@@ -94,6 +98,98 @@ public class PortfolioEntryPresentationService {
     return entries.stream()
         .map(entry -> toDisplayResponse(entry, context, envelope, statuses, sessions, costs))
         .toList();
+  }
+
+  /**
+   * Vista consolidada Overview (ADR-0052 R7 / FDR-04 / I3): una fila por instrumento agregando los
+   * portafolios incluidos, con costo promedio ponderado y desglose {@code portfolios[]}.
+   */
+  public List<PortfolioEntryResponse> presentOverview(
+      List<PortfolioEntry> entries, PresentationCurrency target) {
+    if (entries.isEmpty()) {
+      return List.of();
+    }
+    List<PortfolioEntryResponse> presented = present(entries, target);
+    Map<String, List<Integer>> indexBySymbol = new LinkedHashMap<>();
+    for (int i = 0; i < entries.size(); i++) {
+      String symbol = entries.get(i).getAssetSymbol().toUpperCase(Locale.ROOT);
+      indexBySymbol.computeIfAbsent(symbol, k -> new ArrayList<>()).add(i);
+    }
+    List<PortfolioEntryResponse> aggregated = new ArrayList<>();
+    for (List<Integer> indices : indexBySymbol.values()) {
+      aggregated.add(aggregateSymbolEntries(entries, presented, indices));
+    }
+    aggregated.sort(
+        Comparator.comparing(
+                PortfolioEntryResponse::currentValue, Comparator.nullsLast(BigDecimal::compareTo))
+            .reversed()
+            .thenComparing(PortfolioEntryResponse::assetSymbol));
+    return aggregated;
+  }
+
+  private PortfolioEntryResponse aggregateSymbolEntries(
+      List<PortfolioEntry> rawEntries,
+      List<PortfolioEntryResponse> presented,
+      List<Integer> indices) {
+    PortfolioEntryResponse first = presented.get(indices.getFirst());
+    BigDecimal totalQty = BigDecimal.ZERO;
+    BigDecimal totalInvested = BigDecimal.ZERO;
+    BigDecimal totalCurrentValue = BigDecimal.ZERO;
+    BigDecimal totalPnl = BigDecimal.ZERO;
+    Map<UUID, BigDecimal[]> byPortfolio = new LinkedHashMap<>();
+
+    for (int idx : indices) {
+      PortfolioEntry raw = rawEntries.get(idx);
+      PortfolioEntryResponse row = presented.get(idx);
+      BigDecimal qty = row.totalQuantity() != null ? row.totalQuantity() : BigDecimal.ZERO;
+      BigDecimal inv = row.totalInvested() != null ? row.totalInvested() : BigDecimal.ZERO;
+      BigDecimal val = row.currentValue() != null ? row.currentValue() : BigDecimal.ZERO;
+      BigDecimal pnl = row.totalProfitLoss() != null ? row.totalProfitLoss() : BigDecimal.ZERO;
+      totalQty = totalQty.add(qty);
+      totalInvested = totalInvested.add(inv);
+      totalCurrentValue = totalCurrentValue.add(val);
+      totalPnl = totalPnl.add(pnl);
+      if (raw.getPortfolioId() != null) {
+        byPortfolio.merge(
+            raw.getPortfolioId(),
+            new BigDecimal[] {qty, val},
+            (a, b) -> new BigDecimal[] {a[0].add(b[0]), a[1].add(b[1])});
+      }
+    }
+
+    BigDecimal avgCost =
+        totalQty.compareTo(BigDecimal.ZERO) > 0
+            ? totalInvested.divide(totalQty, 8, RoundingMode.HALF_UP)
+            : BigDecimal.ZERO;
+    List<PortfolioBreakdownItem> breakdown =
+        byPortfolio.entrySet().stream()
+            .map(
+                e ->
+                    new PortfolioBreakdownItem(
+                        e.getKey(),
+                        e.getValue()[0].stripTrailingZeros().toPlainString(),
+                        money(e.getValue()[1]).toPlainString()))
+            .toList();
+
+    return new PortfolioEntryResponse(
+        first.portfolioEntryId(),
+        first.userId(),
+        first.assetSymbol(),
+        first.assetType(),
+        totalQty,
+        money(totalInvested),
+        avgCost,
+        first.lastTransactionPrice(),
+        money(totalCurrentValue),
+        money(totalPnl),
+        first.lastUpdated(),
+        first.createdAt(),
+        first.updatedAt(),
+        first.presentation(),
+        first.marketStatus(),
+        first.delistedOn(),
+        first.marketSession(),
+        breakdown);
   }
 
   public PortfolioEntryResponse present(PortfolioEntry entry, PresentationCurrency target) {

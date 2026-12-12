@@ -29,7 +29,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void cashDividendCreatesTransactionAndPersistsAllFields() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String idempotencyKey = UUID.randomUUID().toString();
 
     String body =
@@ -74,7 +74,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void stockDividendCreatesDetailWithStockType() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -110,7 +110,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void dividendWithOptionalFieldsOmittedPersistsNulls() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -145,7 +145,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void dividendTypeDefaultsToCashWhenOmitted() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -179,7 +179,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void blankDividendTypeReturns400() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -204,7 +204,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void invalidDividendTypeReturns400() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -229,7 +229,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void negativeAmountReturns400() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -253,7 +253,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void emptyAssetSymbolReturns400() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -277,7 +277,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void dividendIsIdempotentWithSameKey() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String idempotencyKey = UUID.randomUUID().toString();
 
     String body =
@@ -329,7 +329,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void missingIdempotencyKeyHeaderReturns400() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -354,7 +354,7 @@ class DividendTransactionIT extends UserModuleIntegrationTest {
 
   @Test
   void deletingTransactionCascadesDividendDetail() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String idempotencyKey = UUID.randomUUID().toString();
 
     String body =

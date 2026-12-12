@@ -54,10 +54,17 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
   @Override
   public List<StatementImportResult> importConfirmations(
       UUID userId, List<UploadedDocument> documents) {
-    return documents.stream().map(document -> importOne(userId, document)).toList();
+    return importConfirmations(userId, documents, null);
   }
 
-  private StatementImportResult importOne(UUID userId, UploadedDocument document) {
+  @Override
+  public List<StatementImportResult> importConfirmations(
+      UUID userId, List<UploadedDocument> documents, UUID portfolioId) {
+    return documents.stream().map(document -> importOne(userId, portfolioId, document)).toList();
+  }
+
+  private StatementImportResult importOne(
+      UUID userId, UUID portfolioId, UploadedDocument document) {
     ParsedGbmEquityConfirmationRow row;
     try {
       row = confirmationParser.parse(document.content());
@@ -112,7 +119,8 @@ public class GbmEquityImportService implements ImportGbmEquityConfirmationsUseCa
               row.totalAmount(),
               ImportedBrokerKind.GBM_MX_EQUITY,
               null,
-              commissionRateOf(row));
+              commissionRateOf(row),
+              portfolioId);
       TransactionResponse response =
           transactionCommandUseCase.registerImportedStockTransaction(
               userId, request, idempotencyKey);

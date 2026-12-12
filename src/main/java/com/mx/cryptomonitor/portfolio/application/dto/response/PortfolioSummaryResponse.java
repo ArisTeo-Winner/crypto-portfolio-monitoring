@@ -3,11 +3,8 @@ package com.mx.cryptomonitor.portfolio.application.dto.response;
 import java.math.BigDecimal;
 
 /**
- * Resumen agregado del portafolio para la vista consolidada (ADR-0014 F4 / ADR-0015 frontend): el
- * desglose Price / Income / Total Return, sin la serie temporal. {@code allTimeProfit} = plusvalía
- * (realizada + no realizada); {@code dividendIncome} = Σ dividendo neto; {@code totalReturn} =
- * allTimeProfit + dividendIncome. Los porcentajes son porcentaje (45.00 = 45%), invariantes de
- * moneda; los importes vienen en la divisa de presentación (envelope {@code presentation}).
+ * Resumen agregado del portafolio para el alcance activo (ADR-0014 F4 / ADR-0052): el desglose
+ * Price / Income / Total Return, sin la serie temporal.
  */
 public record PortfolioSummaryResponse(
     BigDecimal costBasis,
@@ -18,4 +15,30 @@ public record PortfolioSummaryResponse(
     BigDecimal totalReturnPercent,
     BigDecimal realizedPnl,
     BigDecimal unrealizedPnl,
-    MoneyPresentation presentation) {}
+    MoneyPresentation presentation,
+    PortfolioScopeView scope) {
+
+  /** Compat: sin eco de scope (tests previos a ADR-0052). */
+  public PortfolioSummaryResponse(
+      BigDecimal costBasis,
+      BigDecimal allTimeProfit,
+      BigDecimal allTimeProfitPercent,
+      BigDecimal dividendIncome,
+      BigDecimal totalReturn,
+      BigDecimal totalReturnPercent,
+      BigDecimal realizedPnl,
+      BigDecimal unrealizedPnl,
+      MoneyPresentation presentation) {
+    this(
+        costBasis,
+        allTimeProfit,
+        allTimeProfitPercent,
+        dividendIncome,
+        totalReturn,
+        totalReturnPercent,
+        realizedPnl,
+        unrealizedPnl,
+        presentation,
+        null);
+  }
+}

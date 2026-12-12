@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.portfolio.application.port.out;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 public record PortfolioTransactionSnapshot(
     String assetSymbol,
@@ -28,12 +29,54 @@ public record PortfolioTransactionSnapshot(
     // ADR-0045 D2: efectivo de la operación ya resuelto por el ledger (Transaction.settledCash):
     // lo que salió en una compra y lo que entró en una venta, rescate o dividendo (neto de
     // retención). Es el costo o lo recibido; portfolio no lo vuelve a armar con precio y comisión.
-    BigDecimal settledCash) {
+    BigDecimal settledCash,
+    // ADR-0052: portafolio dueño de la transacción (nullable en snapshots armados a mano).
+    UUID portfolioId) {
 
   public PortfolioTransactionSnapshot {
     if (settledCash == null) {
       settledCash = derivedCash(transactionType, totalValue, fee, taxWithheld);
     }
+  }
+
+  /** Compat: sin portfolioId (snapshots previos a ADR-0052). */
+  public PortfolioTransactionSnapshot(
+      String assetSymbol,
+      String assetType,
+      String transactionType,
+      String transferType,
+      BigDecimal quantity,
+      BigDecimal totalValue,
+      BigDecimal pricePerUnit,
+      BigDecimal fee,
+      BigDecimal realizedPnl,
+      OffsetDateTime transactionDate,
+      String currency,
+      BigDecimal taxWithheld,
+      LocalDate maturityDate,
+      BigDecimal faceValue,
+      BigDecimal couponRate,
+      String mic,
+      BigDecimal settledCash) {
+    this(
+        assetSymbol,
+        assetType,
+        transactionType,
+        transferType,
+        quantity,
+        totalValue,
+        pricePerUnit,
+        fee,
+        realizedPnl,
+        transactionDate,
+        currency,
+        taxWithheld,
+        maturityDate,
+        faceValue,
+        couponRate,
+        mic,
+        settledCash,
+        null);
   }
 
   /**

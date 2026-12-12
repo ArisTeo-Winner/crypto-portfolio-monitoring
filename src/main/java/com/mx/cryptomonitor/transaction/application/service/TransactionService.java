@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogQueryPort.AssetDisplay;
 import com.mx.cryptomonitor.asset.application.port.in.AssetCatalogRefreshPort;
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioScopeInvalidException;
 import com.mx.cryptomonitor.shared.event.TransactionRegisteredEvent;
 import com.mx.cryptomonitor.shared.identity.ListingMarkets;
 import com.mx.cryptomonitor.transaction.application.dto.request.BuyTransactionRequest;
@@ -65,12 +67,10 @@ import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.DividendDetailRepository;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class TransactionService implements TransactionCommandUseCase, TransactionQueryUseCase {
 
   private static final Sort RECENT_FIRST_SORT =
@@ -105,6 +105,108 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   private final ApplicationEventPublisher eventPublisher;
   private final DividendReconciliationUseCase dividendReconciliationUseCase;
   private final RatebookFrictionService ratebookFriction;
+  private final PortfolioLookupPort portfolioLookupPort;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public TransactionService(
+      TransactionRepository transactionRepository,
+      TransactionRegistrationPort transactionRegistrationPort,
+      PortfolioProjectionSyncPort portfolioProjectionSyncPort,
+      TransactionMapper transactionMapper,
+      TransactionIdempotencyService transactionIdempotencyService,
+      TransactionAuditPort transactionAuditPort,
+      TransactionRealizedPnlService transactionRealizedPnlService,
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      FrictionCalculator frictionCalculator,
+      AssetCatalogRefreshPort assetCatalogRefreshPort,
+      ApplicationEventPublisher eventPublisher,
+      DividendReconciliationUseCase dividendReconciliationUseCase,
+      RatebookFrictionService ratebookFriction,
+      org.springframework.beans.factory.ObjectProvider<PortfolioLookupPort> portfolioLookupPort) {
+    this(
+        transactionRepository,
+        transactionRegistrationPort,
+        portfolioProjectionSyncPort,
+        transactionMapper,
+        transactionIdempotencyService,
+        transactionAuditPort,
+        transactionRealizedPnlService,
+        dividendDetailRepository,
+        assetCatalogQueryPort,
+        frictionCalculator,
+        assetCatalogRefreshPort,
+        eventPublisher,
+        dividendReconciliationUseCase,
+        ratebookFriction,
+        portfolioLookupPort == null ? null : portfolioLookupPort.getIfAvailable());
+  }
+
+  public TransactionService(
+      TransactionRepository transactionRepository,
+      TransactionRegistrationPort transactionRegistrationPort,
+      PortfolioProjectionSyncPort portfolioProjectionSyncPort,
+      TransactionMapper transactionMapper,
+      TransactionIdempotencyService transactionIdempotencyService,
+      TransactionAuditPort transactionAuditPort,
+      TransactionRealizedPnlService transactionRealizedPnlService,
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      FrictionCalculator frictionCalculator,
+      AssetCatalogRefreshPort assetCatalogRefreshPort,
+      ApplicationEventPublisher eventPublisher,
+      DividendReconciliationUseCase dividendReconciliationUseCase,
+      RatebookFrictionService ratebookFriction) {
+    this(
+        transactionRepository,
+        transactionRegistrationPort,
+        portfolioProjectionSyncPort,
+        transactionMapper,
+        transactionIdempotencyService,
+        transactionAuditPort,
+        transactionRealizedPnlService,
+        dividendDetailRepository,
+        assetCatalogQueryPort,
+        frictionCalculator,
+        assetCatalogRefreshPort,
+        eventPublisher,
+        dividendReconciliationUseCase,
+        ratebookFriction,
+        (PortfolioLookupPort) null);
+  }
+
+  private TransactionService(
+      TransactionRepository transactionRepository,
+      TransactionRegistrationPort transactionRegistrationPort,
+      PortfolioProjectionSyncPort portfolioProjectionSyncPort,
+      TransactionMapper transactionMapper,
+      TransactionIdempotencyService transactionIdempotencyService,
+      TransactionAuditPort transactionAuditPort,
+      TransactionRealizedPnlService transactionRealizedPnlService,
+      DividendDetailRepository dividendDetailRepository,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      FrictionCalculator frictionCalculator,
+      AssetCatalogRefreshPort assetCatalogRefreshPort,
+      ApplicationEventPublisher eventPublisher,
+      DividendReconciliationUseCase dividendReconciliationUseCase,
+      RatebookFrictionService ratebookFriction,
+      PortfolioLookupPort portfolioLookupPort) {
+    this.transactionRepository = transactionRepository;
+    this.transactionRegistrationPort = transactionRegistrationPort;
+    this.portfolioProjectionSyncPort = portfolioProjectionSyncPort;
+    this.transactionMapper = transactionMapper;
+    this.transactionIdempotencyService = transactionIdempotencyService;
+    this.transactionAuditPort = transactionAuditPort;
+    this.transactionRealizedPnlService = transactionRealizedPnlService;
+    this.dividendDetailRepository = dividendDetailRepository;
+    this.assetCatalogQueryPort = assetCatalogQueryPort;
+    this.frictionCalculator = frictionCalculator;
+    this.assetCatalogRefreshPort = assetCatalogRefreshPort;
+    this.eventPublisher = eventPublisher;
+    this.dividendReconciliationUseCase = dividendReconciliationUseCase;
+    this.ratebookFriction = ratebookFriction;
+    this.portfolioLookupPort = portfolioLookupPort;
+  }
 
   @Value("${catalog.icon.pull-once.enabled:true}")
   private boolean iconPullOnceEnabled;
@@ -462,7 +564,9 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             null,
             null,
             null,
-            Boolean.FALSE);
+            Boolean.FALSE,
+            null,
+            request.portfolioId());
 
     String scope = request.buy() ? CREATE_BUY_SCOPE : CREATE_SELL_SCOPE;
     TransactionResponse response =
@@ -595,7 +699,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     null,
                     null,
                     null,
-                    request.localExecutionTime());
+                    request.localExecutionTime(),
+                    request.portfolioId());
 
             TransactionResponse response =
                 transactionRegistrationPort.registerTransaction(userId, txRequest);
@@ -669,6 +774,14 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
                     .orElseThrow(
                         () -> new TransactionNotFoundException("Transaction no encontrada"));
 
+            // FDR-12: PUT no cambia de portafolio; cambiar de portafolio requiere move (P1).
+            if (request.portfolioId() != null
+                && transaction.getPortfolioId() != null
+                && !request.portfolioId().equals(transaction.getPortfolioId())) {
+              throw new PortfolioScopeInvalidException(
+                  "No se puede cambiar el portafolio mediante edición; usa la acción mover");
+            }
+
             String transactionType = normalizeTransactionType(transaction.getTransactionType());
             validateUpdateRequest(transactionType, request);
 
@@ -730,7 +843,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
             transactionRealizedPnlService.rebuildUserRealizedPnl(userId);
             portfolioProjectionSyncPort.recordUserPortfolioSnapshot(userId);
             portfolioProjectionSyncPort
-                .resolvePortfolioEntryId(userId, saved.getAssetSymbol(), saved.getCurrency())
+                .resolvePortfolioEntryId(
+                    userId, saved.getPortfolioId(), saved.getAssetSymbol(), saved.getCurrency())
                 .ifPresent(saved::setPortfolioEntryId);
 
             TransactionResponse response =
@@ -858,6 +972,16 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
   @Override
   public List<TransactionResponse> getTransactionsUser(
       UUID userId, String assetSymbol, String assetType, String transactionType) {
+    return getTransactionsUser(userId, null, assetSymbol, assetType, transactionType);
+  }
+
+  @Override
+  public List<TransactionResponse> getTransactionsUser(
+      UUID userId,
+      String portfolioId,
+      String assetSymbol,
+      String assetType,
+      String transactionType) {
 
     if (assetSymbol != null && assetSymbol.isEmpty()) {
       assetSymbol = null;
@@ -868,6 +992,11 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
     if (transactionType != null && transactionType.isEmpty()) {
       transactionType = null;
     }
+
+    List<UUID> scopedPortfolioIds =
+        portfolioLookupPort != null
+            ? portfolioLookupPort.resolveReadScope(userId, portfolioId).portfolioIds()
+            : null;
 
     List<Transaction> transactions;
     if (assetSymbol != null && assetType != null && transactionType != null) {
@@ -887,6 +1016,15 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
               userId, transactionType, RECENT_FIRST_SORT);
     } else {
       transactions = transactionRepository.findByUserId(userId, RECENT_FIRST_SORT);
+    }
+
+    if (scopedPortfolioIds != null && (!scopedPortfolioIds.isEmpty() || portfolioId != null)) {
+      transactions =
+          transactions.stream()
+              .filter(
+                  t ->
+                      t.getPortfolioId() != null && scopedPortfolioIds.contains(t.getPortfolioId()))
+              .toList();
     }
 
     // Sin filtro explícito de transactionType, el listado es SOLO operaciones: los ingresos (p. ej.
@@ -981,7 +1119,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         response.faceValue(),
         response.maturityDate(),
         response.couponRate(),
-        response.autoReinvestment());
+        response.autoReinvestment(),
+        response.portfolioId());
   }
 
   @Override
@@ -1166,7 +1305,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         request.maturityDate(),
         request.couponRate(),
         request.autoReinvestment(),
-        request.localExecutionTime());
+        request.localExecutionTime(),
+        request.portfolioId());
   }
 
   private TransactionRequest toLegacyRequest(SellTransactionRequest request) {
@@ -1194,7 +1334,8 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         request.maturityDate(),
         request.couponRate(),
         request.autoReinvestment(),
-        request.localExecutionTime());
+        request.localExecutionTime(),
+        request.portfolioId());
   }
 
   private TransactionRequest toLegacyRequest(TransferTransactionRequest request) {
@@ -1208,7 +1349,17 @@ public class TransactionService implements TransactionCommandUseCase, Transactio
         request.transactionDate(),
         normalizedFee(request.fee()),
         request.notes(),
-        request.transferType());
+        request.transferType(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        request.portfolioId());
   }
 
   private BigDecimal calculateGrossAmount(BigDecimal quantity, BigDecimal pricePerUnit) {

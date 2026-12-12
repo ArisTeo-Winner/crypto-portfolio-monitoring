@@ -68,12 +68,14 @@ class StatementImportJobWorkerTest {
     when(lifecycleService.claimBatch(5)).thenReturn(List.of(job));
     when(brokerDocumentDetector.detect(job.getFileContent()))
         .thenReturn(StatementImportJobType.GBM_EQUITY_CONFIRMATION);
-    when(importGbmEquityConfirmationsUseCase.importConfirmations(eq(job.getUserId()), any()))
+    when(importGbmEquityConfirmationsUseCase.importConfirmations(
+            eq(job.getUserId()), any(), eq(job.getPortfolioId())))
         .thenReturn(List.of(result));
 
     worker.processQueuedJobs();
 
-    verify(importGbmEquityConfirmationsUseCase).importConfirmations(eq(job.getUserId()), any());
+    verify(importGbmEquityConfirmationsUseCase)
+        .importConfirmations(eq(job.getUserId()), any(), eq(job.getPortfolioId()));
     verify(lifecycleService).markCompleted(job.getId(), result);
   }
 
@@ -82,7 +84,7 @@ class StatementImportJobWorkerTest {
     StatementImportJob job = gbmJob();
     when(lifecycleService.claimBatch(5)).thenReturn(List.of(job));
     when(importGbmStatementUseCase.importStatement(
-            eq(job.getUserId()), any(UploadedDocument.class)))
+            eq(job.getUserId()), any(UploadedDocument.class), eq(job.getPortfolioId())))
         .thenThrow(new InvalidStatementDocumentException("PDF no reconocido"));
 
     worker.processQueuedJobs();
@@ -95,7 +97,7 @@ class StatementImportJobWorkerTest {
     StatementImportJob job = gbmJob();
     when(lifecycleService.claimBatch(5)).thenReturn(List.of(job));
     when(importGbmStatementUseCase.importStatement(
-            eq(job.getUserId()), any(UploadedDocument.class)))
+            eq(job.getUserId()), any(UploadedDocument.class), eq(job.getPortfolioId())))
         .thenThrow(new IllegalStateException("timeout de red"));
 
     worker.processQueuedJobs();
@@ -109,7 +111,7 @@ class StatementImportJobWorkerTest {
     StatementImportResult result = new StatementImportResult("estado.pdf", 1, 0, 0, 0, List.of());
     when(lifecycleService.claimBatch(5)).thenReturn(List.of(job));
     when(importGbmStatementUseCase.importStatement(
-            eq(job.getUserId()), any(UploadedDocument.class)))
+            eq(job.getUserId()), any(UploadedDocument.class), eq(job.getPortfolioId())))
         .thenReturn(result);
 
     worker.processQueuedJobs();

@@ -16,6 +16,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
@@ -36,6 +38,7 @@ import com.mx.cryptomonitor.user.domain.repository.UserRepository;
 class PositionCurrencyRepairIT extends InfraIntegrationTest {
 
   @Autowired private UserRepository userRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
   @Autowired private TransactionRegistrationPort registration;
   @Autowired private TransactionRepository transactionRepository;
   @Autowired private PortfolioEntryRepository portfolioEntryRepository;
@@ -123,7 +126,9 @@ class PositionCurrencyRepairIT extends InfraIntegrationTest {
     user.setPasswordHash("not-used");
     user.setActive(true);
     user.setRoles(new ArrayList<>());
-    return userRepository.save(user);
+    User saved = userRepository.save(user);
+    DefaultPortfolioSeeder.seed(portfolioRepository, saved.getId());
+    return saved;
   }
 
   private static TransactionRequest buy(

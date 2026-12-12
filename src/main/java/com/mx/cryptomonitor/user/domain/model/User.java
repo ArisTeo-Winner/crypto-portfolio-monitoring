@@ -77,6 +77,9 @@ public class User {
   @Column(name = "timezone", nullable = false, length = 50)
   private String timezone = "America/Mexico_City";
 
+  @Column(name = "last_active_portfolio_id", length = 36)
+  private String lastActivePortfolioId;
+
   @Builder.Default private boolean active = true;
 
   @Builder.Default

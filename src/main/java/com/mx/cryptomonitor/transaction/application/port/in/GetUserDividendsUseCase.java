@@ -13,4 +13,8 @@ import com.mx.cryptomonitor.transaction.application.dto.response.UserDividendRes
 public interface GetUserDividendsUseCase {
 
   List<UserDividendResponse> getUserDividends(UUID userId);
+
+  default List<UserDividendResponse> getUserDividends(UUID userId, String portfolioId) {
+    return getUserDividends(userId);
+  }
 }

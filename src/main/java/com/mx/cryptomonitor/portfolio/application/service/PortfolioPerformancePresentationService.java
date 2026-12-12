@@ -13,8 +13,10 @@ import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryP
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHistoryResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHoldingsPerformanceResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHoldingsPerformanceResponse.SeriesPoint;
+import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioScopeView;
 import com.mx.cryptomonitor.portfolio.application.dto.response.ReturnMetricsResponse;
 import com.mx.cryptomonitor.portfolio.application.service.MoneyPresentationConverter.PresentationContext;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 
 import lombok.RequiredArgsConstructor;
@@ -96,6 +98,13 @@ public class PortfolioPerformancePresentationService {
    */
   public PortfolioHistoryResponse presentHistoryComputedIn(
       Function<String, PortfolioHistoryResponse> computeIn, PresentationCurrency target) {
+    return presentHistoryComputedIn(computeIn, target, PortfolioScope.overview());
+  }
+
+  public PortfolioHistoryResponse presentHistoryComputedIn(
+      Function<String, PortfolioHistoryResponse> computeIn,
+      PresentationCurrency target,
+      PortfolioScope scope) {
     PresentationContext ctx = moneyPresentationConverter.resolve(target);
     PortfolioHistoryResponse base = computeIn.apply(ctx.currency().name());
     PortfolioHistoryMeta baseMeta = base.meta();
@@ -110,7 +119,8 @@ public class PortfolioPerformancePresentationService {
             baseMeta.returns(),
             baseMeta.partial(),
             baseMeta.unavailableSymbols(),
-            moneyPresentationConverter.toEnvelope(ctx));
+            moneyPresentationConverter.toEnvelope(ctx),
+            PortfolioScopeView.from(scope));
     return new PortfolioHistoryResponse(meta, base.series());
   }
 
@@ -125,6 +135,16 @@ public class PortfolioPerformancePresentationService {
       String symbol,
       String range,
       PresentationCurrency target) {
+    return presentAssetHistoryComputedIn(
+        computeIn, symbol, range, target, PortfolioScope.overview());
+  }
+
+  public AssetHistoryEnvelopeResponse presentAssetHistoryComputedIn(
+      Function<String, AssetHoldingsHistoryResponse> computeIn,
+      String symbol,
+      String range,
+      PresentationCurrency target,
+      PortfolioScope scope) {
     PresentationContext ctx = moneyPresentationConverter.resolve(target);
     AssetHoldingsHistoryResponse result = computeIn.apply(ctx.currency().name());
     List<PortfolioHistoryPointResponse> series =
@@ -138,8 +158,10 @@ public class PortfolioPerformancePresentationService {
             range,
             currency,
             AssetHistoryEnvelopeResponse.POSITION_VALUE,
+            AssetHistoryEnvelopeResponse.POSITION_VALUE,
             series.size(),
-            moneyPresentationConverter.toEnvelope(ctx)),
+            moneyPresentationConverter.toEnvelope(ctx),
+            PortfolioScopeView.from(scope)),
         series,
         result.markers());
   }

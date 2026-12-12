@@ -27,7 +27,7 @@ class DividendTotalReturnFlowIT extends UserModuleIntegrationTest {
 
   @Test
   void netDividendIncomeFeedsTotalReturn() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     buyGoogl(tokens);
     postDividend(tokens, "20.00", "3.80"); // bruto 20, retencion 3.80 -> neto 16.20

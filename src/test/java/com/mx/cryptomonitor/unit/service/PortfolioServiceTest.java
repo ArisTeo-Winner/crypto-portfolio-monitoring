@@ -380,7 +380,7 @@ class PortfolioServiceTest {
     when(assetCatalogQueryPort.findAssetIdBySymbol("HYPE")).thenReturn(Optional.empty());
 
     PortfolioHoldingsPerformanceResponse response =
-        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "HYPE", "ALL");
+        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "overview", "ALL");
 
     assertThat(response.series()).isNotEmpty();
     assertThat(response.isProfit()).isTrue();
@@ -414,7 +414,7 @@ class PortfolioServiceTest {
     when(assetCatalogQueryPort.findAssetIdBySymbol("MELIX")).thenReturn(Optional.empty());
 
     PortfolioHoldingsPerformanceResponse response =
-        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "MELIX", "ALL");
+        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "overview", "ALL");
 
     // Costo MXN (31562.38 + 78.90 = 31641.28) normalizado a USD (/20) = 1582.06, NO el crudo en
     // pesos. Antes de ADR-0006 el costo MXN se comparaba contra precio USD -> P&L falso.
@@ -631,7 +631,7 @@ class PortfolioServiceTest {
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("13.00")));
 
     PortfolioHoldingsPerformanceResponse response =
-        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "BTC", "ALL");
+        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "overview", "ALL");
 
     assertThat(response.series()).isNotEmpty();
     assertThat(response.series().getFirst().value()).isEqualByComparingTo("20.00");
@@ -679,7 +679,7 @@ class PortfolioServiceTest {
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("13.00")));
 
     PortfolioHoldingsPerformanceResponse response =
-        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "BTC", "30D");
+        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "overview", "30D");
 
     assertThat(response.series()).isNotEmpty();
     verify(cryptoHistoricalPricePort).getHistoricalUsdPrices("bitcoin", 30);
@@ -737,7 +737,7 @@ class PortfolioServiceTest {
         .thenReturn(reactor.core.publisher.Mono.just(new BigDecimal("13.00")));
 
     PortfolioHoldingsPerformanceResponse response =
-        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "BTC", "ALL");
+        portfolioService.getHoldingsPerformanceByPortfolioId(userId, "overview", "ALL");
 
     // Plusvalia: 2 BTC a 13 = 26 de valor, costo 20 -> +6. Dividendo neto 3. Total Return 9.
     assertThat(response.allTimeProfit()).isEqualByComparingTo("6.00");

@@ -41,6 +41,7 @@ import com.mx.cryptomonitor.portfolio.domain.model.HistoricalPriceSeries;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAccountingTransaction;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAssetHistoryInput;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioHistoryResult;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
 import com.mx.cryptomonitor.portfolio.domain.model.Resolution;
 import com.mx.cryptomonitor.portfolio.domain.model.ReturnMetrics;
@@ -73,8 +74,29 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   // ADR-0044: tipo de cambio de hoy para el punto de hoy en base MXN, el mismo de la tarjeta de
   // balance. null = el FIX más reciente.
   private final CurrencyConverter currencyConverter;
+  private final PortfolioScopeResolver scopeResolver;
 
   @org.springframework.beans.factory.annotation.Autowired
+  public GetPortfolioTotalHistoryService(
+      TransactionHistoryPort transactionHistoryPort,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      PortfolioAssetUniversePort portfolioAssetUniversePort,
+      FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort,
+      org.springframework.beans.factory.ObjectProvider<DailyPriceHistoryStore> dailyPriceStore,
+      CurrencyConverter currencyConverter,
+      org.springframework.beans.factory.ObjectProvider<PortfolioScopeResolver> scopeResolver) {
+    this(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        stockSplitPort,
+        dailyPriceStore.getIfAvailable(),
+        currencyConverter,
+        scopeResolver == null ? null : scopeResolver.getIfAvailable());
+  }
+
   public GetPortfolioTotalHistoryService(
       TransactionHistoryPort transactionHistoryPort,
       MarketPriceHistoryPort marketPriceHistoryPort,
@@ -90,7 +112,8 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
         fxRateHistoryPort,
         stockSplitPort,
         dailyPriceStore.getIfAvailable(),
-        currencyConverter);
+        currencyConverter,
+        null);
   }
 
   public GetPortfolioTotalHistoryService(
@@ -133,8 +156,29 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
       StockSplitPort stockSplitPort,
       DailyPriceHistoryStore dailyPriceStore,
       CurrencyConverter currencyConverter) {
+    this(
+        transactionHistoryPort,
+        marketPriceHistoryPort,
+        portfolioAssetUniversePort,
+        fxRateHistoryPort,
+        stockSplitPort,
+        dailyPriceStore,
+        currencyConverter,
+        null);
+  }
+
+  private GetPortfolioTotalHistoryService(
+      TransactionHistoryPort transactionHistoryPort,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      PortfolioAssetUniversePort portfolioAssetUniversePort,
+      FxRateHistoryPort fxRateHistoryPort,
+      StockSplitPort stockSplitPort,
+      DailyPriceHistoryStore dailyPriceStore,
+      CurrencyConverter currencyConverter,
+      PortfolioScopeResolver scopeResolver) {
     this.dailyPriceStore = dailyPriceStore;
     this.currencyConverter = currencyConverter;
+    this.scopeResolver = scopeResolver;
     this.transactionHistoryPort = transactionHistoryPort;
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.portfolioAssetUniversePort = portfolioAssetUniversePort;
@@ -163,13 +207,24 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
   @Override
   public PortfolioHistoryResult getTotalHistory(
       UUID userId, String range, String assetTypes, String baseCurrency) {
+    return getTotalHistory(userId, PortfolioScope.overview(), range, assetTypes, baseCurrency);
+  }
+
+  @Override
+  public PortfolioHistoryResult getTotalHistory(
+      UUID userId, PortfolioScope scope, String range, String assetTypes, String baseCurrency) {
     long started = System.nanoTime();
     String base = CurrencyConverter.normalize(baseCurrency);
     HoldingsHistoryRange parsedRange = HoldingsHistoryRange.parse(range);
     EnumSet<AssetType> requestedTypes = parseAssetTypes(assetTypes);
 
-    List<PortfolioTransactionSnapshot> snapshots =
-        filterByAssetTypes(transactionHistoryPort.getTransactionsByUser(userId), requestedTypes);
+    List<UUID> scopedPortfolioIds =
+        scopeResolver != null ? scopeResolver.includedPortfolioIds(userId, scope) : null;
+    List<PortfolioTransactionSnapshot> rawSnapshots =
+        scopedPortfolioIds != null
+            ? transactionHistoryPort.getTransactionsByUserAndPortfolios(userId, scopedPortfolioIds)
+            : transactionHistoryPort.getTransactionsByUser(userId);
+    List<PortfolioTransactionSnapshot> snapshots = filterByAssetTypes(rawSnapshots, requestedTypes);
 
     // fromSafe descarta tipos sin soporte de precios (ej. BONOS) sin romper el flujo
     Map<AssetIdentity, List<PortfolioTransactionSnapshot>> snapshotsByAsset =
@@ -184,7 +239,11 @@ public class GetPortfolioTotalHistoryService implements GetPortfolioTotalHistory
                     LinkedHashMap::new,
                     java.util.stream.Collectors.toList()));
 
-    portfolioAssetUniversePort.getAssetsByUser(userId).stream()
+    List<PortfolioAssetReference> universeAssets =
+        scopedPortfolioIds != null
+            ? portfolioAssetUniversePort.getAssetsByPortfolios(scopedPortfolioIds)
+            : portfolioAssetUniversePort.getAssetsByUser(userId);
+    universeAssets.stream()
         .filter(asset -> requestedTypes == null || requestedTypes.contains(asset.assetType()))
         .map(this::toAssetIdentity)
         .forEach(identity -> snapshotsByAsset.putIfAbsent(identity, List.of()));

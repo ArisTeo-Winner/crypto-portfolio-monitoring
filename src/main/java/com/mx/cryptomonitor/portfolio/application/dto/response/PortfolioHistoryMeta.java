@@ -12,7 +12,34 @@ public record PortfolioHistoryMeta(
     ReturnMetricsResponse returns,
     boolean partial,
     List<String> unavailableSymbols,
-    MoneyPresentation presentation) {
+    MoneyPresentation presentation,
+    PortfolioScopeView scope) {
+
+  /** Compat: sin eco de scope (ADR-0052). */
+  public PortfolioHistoryMeta(
+      String range,
+      String resolution,
+      long from,
+      long to,
+      String currency,
+      int points,
+      ReturnMetricsResponse returns,
+      boolean partial,
+      List<String> unavailableSymbols,
+      MoneyPresentation presentation) {
+    this(
+        range,
+        resolution,
+        from,
+        to,
+        currency,
+        points,
+        returns,
+        partial,
+        unavailableSymbols,
+        presentation,
+        null);
+  }
 
   /** Compat: sin envelope de presentacion (ADR-0010) => {@code presentation=null}. */
   public PortfolioHistoryMeta(
@@ -25,6 +52,17 @@ public record PortfolioHistoryMeta(
       ReturnMetricsResponse returns,
       boolean partial,
       List<String> unavailableSymbols) {
-    this(range, resolution, from, to, currency, points, returns, partial, unavailableSymbols, null);
+    this(
+        range,
+        resolution,
+        from,
+        to,
+        currency,
+        points,
+        returns,
+        partial,
+        unavailableSymbols,
+        null,
+        null);
   }
 }

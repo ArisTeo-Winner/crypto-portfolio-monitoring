@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -34,7 +35,48 @@ public record PortfolioEntryResponse(
     MoneyPresentation presentation,
     String marketStatus,
     LocalDate delistedOn,
-    MarketSessionView marketSession) {
+    MarketSessionView marketSession,
+    List<PortfolioBreakdownItem> portfolios) {
+
+  /** Compat: sin desglose por portafolio (vista de portafolio único o callers previos). */
+  public PortfolioEntryResponse(
+      UUID portfolioEntryId,
+      UUID userId,
+      String assetSymbol,
+      String assetType,
+      BigDecimal totalQuantity,
+      BigDecimal totalInvested,
+      BigDecimal averagePricePerUnit,
+      BigDecimal lastTransactionPrice,
+      BigDecimal currentValue,
+      BigDecimal totalProfitLoss,
+      LocalDateTime lastUpdated,
+      LocalDateTime createdAt,
+      LocalDateTime updatedAt,
+      MoneyPresentation presentation,
+      String marketStatus,
+      LocalDate delistedOn,
+      MarketSessionView marketSession) {
+    this(
+        portfolioEntryId,
+        userId,
+        assetSymbol,
+        assetType,
+        totalQuantity,
+        totalInvested,
+        averagePricePerUnit,
+        lastTransactionPrice,
+        currentValue,
+        totalProfitLoss,
+        lastUpdated,
+        createdAt,
+        updatedAt,
+        presentation,
+        marketStatus,
+        delistedOn,
+        marketSession,
+        null);
+  }
 
   /**
    * @param market calendario ({@code NYSE}, {@code BMV})

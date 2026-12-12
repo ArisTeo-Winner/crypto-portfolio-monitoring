@@ -42,7 +42,7 @@ class AssetNameResolutionIT extends UserModuleIntegrationTest {
     catalogStorePort.saveEntry(
         new AssetCatalogDto("VOO", "Vanguard S&P 500 ETF", "ETF", null, "NYSE", "USD", null));
 
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -68,7 +68,7 @@ class AssetNameResolutionIT extends UserModuleIntegrationTest {
 
   @Test
   void buyWithoutAssetNameAndUnknownSymbolSucceedsWithNullAssetName() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """

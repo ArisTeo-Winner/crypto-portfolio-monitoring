@@ -24,7 +24,7 @@ class CetesPositionControllerIT extends UserModuleIntegrationTest {
 
   @Test
   void getMarkToMarketForOwnCetesTransactionReturnsOk() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String transactionId = buyCetes(tokens, "2030-01-01");
 
     mockMvc
@@ -38,10 +38,10 @@ class CetesPositionControllerIT extends UserModuleIntegrationTest {
 
   @Test
   void getMarkToMarketForAnotherUsersTransactionReturnsNotFound() throws Exception {
-    Tokens ownerTokens = registerAndLogin();
+    Tokens ownerTokens = registerLoginAndCreatePortfolio();
     String transactionId = buyCetes(ownerTokens, "2030-01-01");
 
-    Tokens otherUserTokens = registerAndLogin();
+    Tokens otherUserTokens = registerLoginAndCreatePortfolio();
 
     mockMvc
         .perform(
@@ -52,7 +52,7 @@ class CetesPositionControllerIT extends UserModuleIntegrationTest {
 
   @Test
   void getMarkToMarketForNonCetesTransactionReturnsBadRequest() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String transactionId = buyStock(tokens);
 
     mockMvc

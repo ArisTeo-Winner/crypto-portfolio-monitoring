@@ -36,6 +36,26 @@ public final class DividendEntitlementCalculator {
     return net;
   }
 
+  public record HolderScope(java.util.UUID userId, java.util.UUID portfolioId) {}
+
+  public Map<HolderScope, BigDecimal> entitledQuantityByPortfolio(
+      List<Transaction> transactions, LocalDate exDividendDate) {
+    Map<HolderScope, BigDecimal> net = new LinkedHashMap<>();
+    for (Transaction tx : transactions) {
+      if (tx.getUser() == null || !isBeforeExDate(tx, exDividendDate)) {
+        continue;
+      }
+      BigDecimal signed = signedQuantity(tx);
+      if (signed.signum() == 0) {
+        continue;
+      }
+      net.merge(
+          new HolderScope(tx.getUser().getId(), tx.getPortfolioId()), signed, BigDecimal::add);
+    }
+    net.values().removeIf(quantity -> quantity.signum() <= 0);
+    return net;
+  }
+
   private boolean isBeforeExDate(Transaction tx, LocalDate exDividendDate) {
     LocalDate operationDate = operationDate(tx);
     return operationDate != null && operationDate.isBefore(exDividendDate);

@@ -201,10 +201,12 @@ class PositionCurrencyTest {
 
   @Test
   void performanceIsSummedInTheRequestedCurrency() {
+    when(history.getTransactionsByUser(USER))
+        .thenReturn(List.of(buy("MELIN", "1", "31562.38", "91.52", "MXN", "XMEX", SEP_17)));
     PortfolioHoldingsPerformanceResponse pesos =
-        service.getHoldingsPerformanceByPortfolioId(USER, "MELIN", "ALL", "MXN");
+        service.getHoldingsPerformanceByPortfolioId(USER, "overview", "ALL", "MXN");
     PortfolioHoldingsPerformanceResponse dollars =
-        service.getHoldingsPerformanceByPortfolioId(USER, "MELIN", "ALL", "USD");
+        service.getHoldingsPerformanceByPortfolioId(USER, "overview", "ALL", "USD");
 
     assertThat(pesos.costBasis()).isEqualByComparingTo("31653.90");
     assertThat(pesos.unrealizedPnl()).isEqualByComparingTo("2236.10");

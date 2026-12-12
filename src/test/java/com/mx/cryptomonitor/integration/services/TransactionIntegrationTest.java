@@ -65,6 +65,7 @@ class TransactionIntegrationTest {
         new PortfolioEntry(
             null,
             testUser.getId(),
+            null,
             "BTC",
             "CRYPTO",
             "USD",

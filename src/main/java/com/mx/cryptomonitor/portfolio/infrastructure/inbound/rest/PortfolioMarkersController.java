@@ -3,6 +3,8 @@ package com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.GetPortfolioMarkersUseCase;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.mapper.PortfolioResponseMapper;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.security.PortfolioHistoryRateLimiter;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
@@ -31,9 +35,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PortfolioMarkersController {
 
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
+
   private final GetPortfolioMarkersUseCase getPortfolioMarkersUseCase;
   private final CurrentUserPort currentUserPort;
   private final PortfolioHistoryRateLimiter portfolioHistoryRateLimiter;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Operation(
       summary = "Obtener marcadores BUY/SELL del historico total del portafolio",
@@ -56,15 +63,22 @@ public class PortfolioMarkersController {
       })
   @GetMapping("/markers")
   @PreAuthorize("hasRole('USER')")
-  public List<PortfolioMarkerResponse> getMarkers(
+  public ResponseEntity<List<PortfolioMarkerResponse>> getMarkers(
       @RequestParam(defaultValue = "1M") String range,
       @Parameter(example = "CRYPTO,STOCK") @RequestParam(required = false) String assetTypes,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
-    return getPortfolioMarkersUseCase.getMarkers(userId, range, assetTypes).stream()
-        .map(PortfolioResponseMapper::toMarker)
-        .toList();
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
+    List<PortfolioMarkerResponse> body =
+        getPortfolioMarkersUseCase.getMarkers(userId, scope, range, assetTypes).stream()
+            .map(PortfolioResponseMapper::toMarker)
+            .toList();
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(body);
   }
 }

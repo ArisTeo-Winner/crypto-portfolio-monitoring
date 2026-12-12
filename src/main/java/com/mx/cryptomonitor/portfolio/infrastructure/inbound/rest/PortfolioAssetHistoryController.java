@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -18,6 +19,8 @@ import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerRe
 import com.mx.cryptomonitor.portfolio.application.port.in.GetAssetHoldingsHistoryUseCase;
 import com.mx.cryptomonitor.portfolio.application.port.in.GetAssetMarkersUseCase;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioPerformancePresentationService;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.mapper.PortfolioResponseMapper;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.security.PortfolioHistoryRateLimiter;
@@ -40,11 +43,14 @@ public class PortfolioAssetHistoryController {
   /** Envoltorio con moneda declarada (ADR-0044 F3); sin este Accept, el arreglo sin envoltorio. */
   static final String ENVELOPE_MEDIA_TYPE = "application/vnd.portfolio.v2+json";
 
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
+
   private final GetAssetHoldingsHistoryUseCase getAssetHoldingsHistoryUseCase;
   private final GetAssetMarkersUseCase getAssetMarkersUseCase;
   private final CurrentUserPort currentUserPort;
   private final PortfolioHistoryRateLimiter portfolioHistoryRateLimiter;
   private final PortfolioPerformancePresentationService portfolioPerformancePresentationService;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Operation(
       summary = "Obtener historico de valor de holdings por activo",
@@ -74,10 +80,12 @@ public class PortfolioAssetHistoryController {
   public ResponseEntity<Object> getAssetHoldingsHistory(
       @PathVariable String symbol,
       @RequestParam(defaultValue = "6M") String range,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
     // ADR-0044 F3: siempre en la base del usuario con el FIX de cada día, como la gráfica total y
     // las tarjetas del detalle. El header solo elige la forma de la respuesta.
     PresentationCurrency displayCurrency =
@@ -86,16 +94,24 @@ public class PortfolioAssetHistoryController {
     AssetHistoryEnvelopeResponse envelope =
         portfolioPerformancePresentationService.presentAssetHistoryComputedIn(
             base ->
-                getAssetHoldingsHistoryUseCase.getAssetHoldingsHistory(userId, symbol, range, base),
+                getAssetHoldingsHistoryUseCase.getAssetHoldingsHistory(
+                    userId, scope, symbol, range, base),
             symbol,
             range,
-            displayCurrency);
+            displayCurrency,
+            scope);
     String accept = request.getHeader("Accept");
     if (accept != null && accept.contains(ENVELOPE_MEDIA_TYPE)) {
-      return ResponseEntity.ok(envelope);
+      return ResponseEntity.ok()
+          .cacheControl(CacheControl.noStore().cachePrivate())
+          .header(SCOPE_HEADER, scope.headerValue())
+          .body(envelope);
     }
     List<PortfolioHistoryPointResponse> series = envelope.series();
-    return ResponseEntity.ok(series);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(series);
   }
 
   @Operation(
@@ -119,15 +135,22 @@ public class PortfolioAssetHistoryController {
       })
   @GetMapping("/assets/{symbol}/markers")
   @PreAuthorize("hasRole('USER')")
-  public List<PortfolioMarkerResponse> getAssetMarkers(
+  public ResponseEntity<List<PortfolioMarkerResponse>> getAssetMarkers(
       @PathVariable String symbol,
       @RequestParam(defaultValue = "6M") String range,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
-    return getAssetMarkersUseCase.getAssetMarkers(userId, symbol, range).stream()
-        .map(PortfolioResponseMapper::toMarker)
-        .toList();
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
+    List<PortfolioMarkerResponse> markers =
+        getAssetMarkersUseCase.getAssetMarkers(userId, scope, symbol, range).stream()
+            .map(PortfolioResponseMapper::toMarker)
+            .toList();
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(markers);
   }
 }

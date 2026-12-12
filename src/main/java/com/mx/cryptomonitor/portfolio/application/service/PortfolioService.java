@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,7 +19,9 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +40,9 @@ import com.mx.cryptomonitor.portfolio.application.port.in.SecurityPositionPort.S
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
 import com.mx.cryptomonitor.portfolio.domain.exception.InsufficientFundsException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioScopeInvalidException;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -70,6 +75,10 @@ public class PortfolioService
   private final TransactionHistoryPort transactionHistoryPort;
   private final StockSplitPort stockSplitPort;
   private final CurrencyConverter currencyConverter;
+  private final PortfolioScopeResolver scopeResolver;
+
+  @Value("${portfolio.legacy-asset-type-scope.enabled:true}")
+  private boolean legacyAssetTypeScopeEnabled = true;
 
   public PortfolioService(
       PortfolioEntryRepository portfolioEntryRepository,
@@ -88,7 +97,29 @@ public class PortfolioService
         assetCatalogQueryPort,
         transactionHistoryPort,
         stockSplitPort,
-        new CurrencyConverter(null, fxRateHistoryPort));
+        new CurrencyConverter(null, fxRateHistoryPort),
+        (PortfolioScopeResolver) null);
+  }
+
+  public PortfolioService(
+      PortfolioEntryRepository portfolioEntryRepository,
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetPricePort assetPricePort,
+      CryptoHistoricalPricePort cryptoHistoricalPricePort,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      TransactionHistoryPort transactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      CurrencyConverter currencyConverter) {
+    this(
+        portfolioEntryRepository,
+        currentAssetPriceResolver,
+        assetPricePort,
+        cryptoHistoricalPricePort,
+        assetCatalogQueryPort,
+        transactionHistoryPort,
+        stockSplitPort,
+        currencyConverter,
+        (PortfolioScopeResolver) null);
   }
 
   @Autowired
@@ -100,7 +131,30 @@ public class PortfolioService
       AssetCatalogQueryPort assetCatalogQueryPort,
       TransactionHistoryPort transactionHistoryPort,
       StockSplitPort stockSplitPort,
-      CurrencyConverter currencyConverter) {
+      CurrencyConverter currencyConverter,
+      ObjectProvider<PortfolioScopeResolver> scopeResolverProvider) {
+    this(
+        portfolioEntryRepository,
+        currentAssetPriceResolver,
+        assetPricePort,
+        cryptoHistoricalPricePort,
+        assetCatalogQueryPort,
+        transactionHistoryPort,
+        stockSplitPort,
+        currencyConverter,
+        scopeResolverProvider == null ? null : scopeResolverProvider.getIfAvailable());
+  }
+
+  private PortfolioService(
+      PortfolioEntryRepository portfolioEntryRepository,
+      CurrentAssetPriceResolver currentAssetPriceResolver,
+      AssetPricePort assetPricePort,
+      CryptoHistoricalPricePort cryptoHistoricalPricePort,
+      AssetCatalogQueryPort assetCatalogQueryPort,
+      TransactionHistoryPort transactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      CurrencyConverter currencyConverter,
+      PortfolioScopeResolver scopeResolver) {
     this.portfolioEntryRepository = portfolioEntryRepository;
     this.currentAssetPriceResolver = currentAssetPriceResolver;
     this.assetPricePort = assetPricePort;
@@ -109,11 +163,56 @@ public class PortfolioService
     this.transactionHistoryPort = transactionHistoryPort;
     this.stockSplitPort = stockSplitPort;
     this.currencyConverter = currencyConverter;
+    this.scopeResolver = scopeResolver;
   }
 
   @Override
   public List<PortfolioEntry> getPortfolioEntriesByUser(UUID userId) {
     return loadPersistedPortfolioEntries(userId);
+  }
+
+  @Override
+  public List<PortfolioEntry> getPortfolioEntriesByPortfolios(
+      UUID userId, Collection<UUID> portfolioIds) {
+    if (portfolioIds == null || portfolioIds.isEmpty()) {
+      return List.of();
+    }
+    return sortPortfolioEntries(portfolioEntryRepository.findByPortfolioIdIn(portfolioIds));
+  }
+
+  @Override
+  public List<PortfolioEntry> getPortfolioEntriesByPortfoliosAndSymbol(
+      UUID userId, Collection<UUID> portfolioIds, String assetSymbol) {
+    if (portfolioIds == null || portfolioIds.isEmpty()) {
+      return List.of();
+    }
+    String normalized = assetSymbol.trim().toUpperCase(Locale.ROOT);
+    return sortPortfolioEntries(
+        portfolioEntryRepository.findByPortfolioIdIn(portfolioIds).stream()
+            .filter(e -> normalized.equalsIgnoreCase(e.getAssetSymbol()))
+            .toList());
+  }
+
+  @Override
+  public Optional<UUID> getPortfolioEntryIdByPortfolioAndSymbol(
+      UUID userId, UUID portfolioId, String assetSymbol, String currency) {
+    if (portfolioId == null) {
+      return getPortfolioEntryIdByUserAndSymbol(userId, assetSymbol, currency);
+    }
+    String symbol = assetSymbol.trim().toUpperCase(Locale.ROOT);
+    if (currency != null && !currency.isBlank()) {
+      return portfolioEntryRepository
+          .findByPortfolioIdAndAssetSymbolAndPositionCurrency(
+              portfolioId, symbol, CurrencyConverter.normalize(currency))
+          .map(PortfolioEntry::getPortfolioEntryId);
+    }
+    List<PortfolioEntry> entries =
+        portfolioEntryRepository.findByPortfolioIdAndAssetSymbol(portfolioId, symbol);
+    return entries.stream()
+        .filter(entry -> CurrencyConverter.same(entry.getPositionCurrency(), CurrencyConverter.USD))
+        .findFirst()
+        .or(() -> sortPortfolioEntries(entries).stream().findFirst())
+        .map(PortfolioEntry::getPortfolioEntryId);
   }
 
   /**
@@ -176,9 +275,67 @@ public class PortfolioService
   public PortfolioHoldingsPerformanceResponse getHoldingsPerformanceByPortfolioId(
       UUID userId, String portfolioId, String period, String baseCurrency) {
     String base = CurrencyConverter.normalize(baseCurrency);
-    List<PortfolioTransactionSnapshot> snapshots =
-        filterSnapshotsByPortfolioScope(
-            transactionHistoryPort.getTransactionsByUser(userId), portfolioId);
+    List<PortfolioTransactionSnapshot> snapshots;
+    if (isLegacyAssetTypeScope(portfolioId)) {
+      snapshots =
+          filterSnapshotsByPortfolioScope(
+              transactionHistoryPort.getTransactionsByUser(userId), portfolioId);
+    } else if (scopeResolver != null) {
+      // Antes de ADR-0052, ALL y DEFAULT significaban "todo el portafolio": en la transición
+      // (hasta F4) siguen siendo Overview para no romper a clientes viejos.
+      String scope = isLegacyOverviewAlias(portfolioId) ? null : portfolioId;
+      PortfolioScope resolved = scopeResolver.resolve(userId, scope);
+      List<UUID> portfolioIds = scopeResolver.includedPortfolioIds(userId, resolved);
+      snapshots = transactionHistoryPort.getTransactionsByUserAndPortfolios(userId, portfolioIds);
+    } else if (portfolioId == null
+        || portfolioId.isBlank()
+        || "OVERVIEW".equalsIgnoreCase(portfolioId.trim())
+        || "ALL".equalsIgnoreCase(portfolioId.trim())
+        || "DEFAULT".equalsIgnoreCase(portfolioId.trim())) {
+      snapshots = transactionHistoryPort.getTransactionsByUser(userId);
+    } else {
+      throw new PortfolioScopeInvalidException(
+          "El alcance portfolioId debe ser 'overview' o un UUID válido");
+    }
+    return computeHoldingsPerformance(snapshots, period, base);
+  }
+
+  @Override
+  public PortfolioHoldingsPerformanceResponse getHoldingsPerformanceByScope(
+      UUID userId, PortfolioScope scope, String period, String baseCurrency) {
+    String base = CurrencyConverter.normalize(baseCurrency);
+    List<PortfolioTransactionSnapshot> snapshots;
+    if (scopeResolver != null) {
+      List<UUID> portfolioIds = scopeResolver.includedPortfolioIds(userId, scope);
+      snapshots = transactionHistoryPort.getTransactionsByUserAndPortfolios(userId, portfolioIds);
+    } else {
+      snapshots = transactionHistoryPort.getTransactionsByUser(userId);
+    }
+    return computeHoldingsPerformance(snapshots, period, base);
+  }
+
+  @Override
+  public boolean isLegacyOverviewAlias(String rawScope) {
+    if (!legacyAssetTypeScopeEnabled || rawScope == null) {
+      return false;
+    }
+    String normalized = rawScope.trim().toUpperCase(Locale.ROOT);
+    return "ALL".equals(normalized) || "DEFAULT".equals(normalized);
+  }
+
+  @Override
+  public boolean isLegacyAssetTypeScope(String rawScope) {
+    if (!legacyAssetTypeScopeEnabled || rawScope == null || rawScope.isBlank()) {
+      return false;
+    }
+    String normalized = rawScope.trim().toUpperCase(Locale.ROOT);
+    return PORTFOLIO_TYPE_SCOPES.contains(normalized)
+        || "STOCKS".equals(normalized)
+        || "ETFS".equals(normalized);
+  }
+
+  private PortfolioHoldingsPerformanceResponse computeHoldingsPerformance(
+      List<PortfolioTransactionSnapshot> snapshots, String period, String base) {
 
     if (snapshots.isEmpty()) {
       return new PortfolioHoldingsPerformanceResponse(
@@ -304,20 +461,20 @@ public class PortfolioService
       return List.of();
     }
 
-    // ADR-0032 D2: la posición es símbolo + moneda.
+    // ADR-0032 D2 + ADR-0052 R6: la posición es portafolio + símbolo + moneda.
     Map<String, PortfolioEntry> existingByPosition =
         existingEntries.stream()
             .collect(
                 Collectors.toMap(
-                    PortfolioService::positionKey, entry -> entry, (left, right) -> left));
+                    PortfolioService::reconcileKey, entry -> entry, (left, right) -> left));
 
     Map<String, List<PortfolioTransactionSnapshot>> transactionsByPosition =
         transactions.stream()
             .collect(
                 Collectors.groupingBy(
-                    PortfolioService::positionKey, LinkedHashMap::new, Collectors.toList()));
-    // Un dividendo no crea posición: los de un valor del SIC llegan en dólares aunque se compró en
-    // pesos.
+                    PortfolioService::reconcileKey, LinkedHashMap::new, Collectors.toList()));
+    // Un dividendo no crea posición (ADR-0053 D4): hoy se registra en la moneda declarada, que en
+    // un valor del SIC (dólares) no es la de la posición (pesos).
     transactionsByPosition
         .values()
         .removeIf(
@@ -344,11 +501,11 @@ public class PortfolioService
         });
 
     Set<String> rebuiltPositions =
-        rebuiltEntries.stream().map(PortfolioService::positionKey).collect(Collectors.toSet());
+        rebuiltEntries.stream().map(PortfolioService::reconcileKey).collect(Collectors.toSet());
 
     List<PortfolioEntry> staleEntries =
         existingEntries.stream()
-            .filter(existing -> !rebuiltPositions.contains(positionKey(existing)))
+            .filter(existing -> !rebuiltPositions.contains(reconcileKey(existing)))
             .toList();
 
     if (!staleEntries.isEmpty()) {
@@ -379,6 +536,20 @@ public class PortfolioService
           .findFirst()
           .ifPresent(key -> existingByPosition.put(position, existingByPosition.remove(key)));
     }
+  }
+
+  private static String reconcileKey(PortfolioTransactionSnapshot snapshot) {
+    return reconcileKey(snapshot.portfolioId(), snapshot.assetSymbol(), snapshot.currency());
+  }
+
+  private static String reconcileKey(PortfolioEntry entry) {
+    return reconcileKey(
+        entry.getPortfolioId(), entry.getAssetSymbol(), entry.getPositionCurrency());
+  }
+
+  private static String reconcileKey(UUID portfolioId, String symbol, String currency) {
+    String prefix = portfolioId == null ? "DEFAULT" : portfolioId.toString();
+    return prefix + "|" + positionKey(symbol, currency);
   }
 
   private static String positionKey(PortfolioTransactionSnapshot snapshot) {
@@ -414,10 +585,10 @@ public class PortfolioService
         transactionHistoryPort.getTransactionsByUser(userId).stream()
             .collect(
                 Collectors.groupingBy(
-                    PortfolioService::positionKey, LinkedHashMap::new, Collectors.toList()));
+                    PortfolioService::reconcileKey, LinkedHashMap::new, Collectors.toList()));
     Map<UUID, ConvertedCost> costs = new java.util.HashMap<>();
     for (PortfolioEntry entry : foreign) {
-      List<PortfolioTransactionSnapshot> snapshots = byPosition.get(positionKey(entry));
+      List<PortfolioTransactionSnapshot> snapshots = byPosition.get(reconcileKey(entry));
       if (snapshots == null || snapshots.isEmpty()) {
         continue;
       }
@@ -491,6 +662,9 @@ public class PortfolioService
                 .build();
 
     entry.setUserId(userId);
+    if (snapshots.getFirst().portfolioId() != null) {
+      entry.setPortfolioId(snapshots.getFirst().portfolioId());
+    }
     entry.setAssetSymbol(snapshots.getFirst().assetSymbol().toUpperCase());
     entry.setAssetType(snapshots.getLast().assetType());
     String currency = CurrencyConverter.normalize(snapshots.getFirst().currency());
@@ -699,7 +873,8 @@ public class PortfolioService
       entry.setAveragePricePerUnit(newInvested.divide(newQuantity, 8, RoundingMode.HALF_UP));
     } else if ("SELL".equalsIgnoreCase(command.transactionType())) {
       if (entry.getTotalQuantity().compareTo(command.quantity()) < 0) {
-        throw new InsufficientFundsException("Cantidad insuficiente para vender");
+        throw new InsufficientFundsException(
+            "Cantidad insuficiente para vender", entry.getTotalQuantity());
       }
       BigDecimal costBasisReduction = entry.getAveragePricePerUnit().multiply(command.quantity());
       BigDecimal newQuantity = entry.getTotalQuantity().subtract(command.quantity());
@@ -756,7 +931,8 @@ public class PortfolioService
 
     if ("TRANSFER_OUT".equalsIgnoreCase(command.transferType())) {
       if (currentQuantity.compareTo(command.quantity()) < 0) {
-        throw new InsufficientFundsException("Cantidad insuficiente para transferir");
+        throw new InsufficientFundsException(
+            "Cantidad insuficiente para transferir", currentQuantity);
       }
       newQuantity = currentQuantity.subtract(command.quantity());
       BigDecimal transferredCostBasis = averagePrice.multiply(command.quantity());

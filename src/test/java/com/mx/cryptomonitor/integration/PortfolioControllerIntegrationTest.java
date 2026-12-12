@@ -4,6 +4,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -30,12 +31,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.CryptoHistoricalPricePort;
 import com.mx.cryptomonitor.portfolio.application.port.out.MarketPriceHistoryPort;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -54,12 +57,14 @@ class PortfolioControllerIntegrationTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private UserRepository userRepository;
   @Autowired private PortfolioEntryRepository portfolioEntryRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
   @Autowired private TransactionRepository transactionRepository;
   @MockitoBean private AssetPricePort assetPricePort;
   @MockitoBean private CryptoHistoricalPricePort cryptoHistoricalPricePort;
   @MockitoBean private MarketPriceHistoryPort marketPriceHistoryPort;
 
   private User testUser;
+  private UUID testPortfolioId;
 
   @BeforeEach
   void setup() {
@@ -68,6 +73,7 @@ class PortfolioControllerIntegrationTest {
         .thenReturn(Mono.empty());
     transactionRepository.deleteAll();
     portfolioEntryRepository.deleteAll();
+    portfolioRepository.deleteAll();
     userRepository.deleteAll();
 
     testUser =
@@ -77,6 +83,8 @@ class PortfolioControllerIntegrationTest {
             .passwordHash("hash")
             .build();
     testUser = userRepository.saveAndFlush(testUser);
+    testPortfolioId =
+        DefaultPortfolioSeeder.seed(portfolioRepository, testUser.getId()).getPortfolioId();
   }
 
   @Test
@@ -154,6 +162,7 @@ class PortfolioControllerIntegrationTest {
     portfolioEntryRepository.saveAndFlush(
         PortfolioEntry.builder()
             .userId(testUser.getId())
+            .portfolioId(testPortfolioId)
             .assetSymbol("SOL")
             .assetType("CRYPTO")
             .totalQuantity(new BigDecimal("7.0"))
@@ -187,6 +196,7 @@ class PortfolioControllerIntegrationTest {
     portfolioEntryRepository.saveAndFlush(
         PortfolioEntry.builder()
             .userId(testUser.getId())
+            .portfolioId(testPortfolioId)
             .assetSymbol("SOL")
             .assetType("CRYPTO")
             .totalQuantity(new BigDecimal("7.0"))
@@ -216,6 +226,7 @@ class PortfolioControllerIntegrationTest {
     portfolioEntryRepository.saveAndFlush(
         PortfolioEntry.builder()
             .userId(testUser.getId())
+            .portfolioId(testPortfolioId)
             .assetSymbol("SOL")
             .assetType("CRYPTO")
             .totalQuantity(new BigDecimal("7.0"))
@@ -299,7 +310,7 @@ class PortfolioControllerIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/v1/me/portfolio/HYPE/holdings-performance")
+            get("/api/v1/me/portfolio/{portfolioId}/holdings-performance", testPortfolioId)
                 .param("period", "ALL")
                 .with(authentication(userAuthentication())))
         .andExpect(status().isOk())
@@ -310,6 +321,19 @@ class PortfolioControllerIntegrationTest {
         .andExpect(jsonPath("$.allTimeProfitPercent").value(265.01))
         .andExpect(jsonPath("$.firstTransactionDate").value("2025-03-03"))
         .andExpect(jsonPath("$.series", Matchers.hasSize(Matchers.greaterThanOrEqualTo(6))));
+  }
+
+  @Test
+  void holdingsPerformanceTreatsLegacyAllAndDefaultAsDeprecatedOverview() throws Exception {
+    for (String legacyScope : new String[] {"ALL", "default"}) {
+      mockMvc
+          .perform(
+              get("/api/v1/me/portfolio/{portfolioId}/holdings-performance", legacyScope)
+                  .with(authentication(userAuthentication())))
+          .andExpect(status().isOk())
+          .andExpect(header().string("X-Portfolio-Scope", "overview"))
+          .andExpect(header().string("Deprecation", "true"));
+    }
   }
 
   @Test
@@ -648,8 +672,13 @@ class PortfolioControllerIntegrationTest {
       BigDecimal pricePerUnit,
       BigDecimal totalValue,
       OffsetDateTime transactionDate) {
+    UUID portfolioId =
+        user.getId().equals(testUser.getId())
+            ? testPortfolioId
+            : DefaultPortfolioSeeder.seed(portfolioRepository, user.getId()).getPortfolioId();
     return Transaction.builder()
         .user(user)
+        .portfolioId(portfolioId)
         .portfolioEntryId(UUID.randomUUID())
         .assetSymbol(assetSymbol)
         .assetType(AssetType.CRYPTO)

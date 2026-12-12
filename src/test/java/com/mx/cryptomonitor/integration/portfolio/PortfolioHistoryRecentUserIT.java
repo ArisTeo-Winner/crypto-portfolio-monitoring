@@ -33,7 +33,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.portfolio.application.port.out.MarketPriceHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
@@ -76,6 +79,7 @@ class PortfolioHistoryRecentUserIT {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private UserRepository userRepository;
   @Autowired private TransactionRepository transactionRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
 
   @MockitoBean private MarketPriceHistoryPort marketPriceHistoryPort;
 
@@ -244,6 +248,7 @@ class PortfolioHistoryRecentUserIT {
   private Transaction btcBuy(OffsetDateTime date, BigDecimal qty, BigDecimal price) {
     return Transaction.builder()
         .user(testUser)
+        .portfolioId(defaultPortfolio(testUser))
         .portfolioEntryId(UUID.randomUUID())
         .assetSymbol(BTC)
         .assetType(com.mx.cryptomonitor.transaction.domain.model.AssetType.CRYPTO)
@@ -273,5 +278,11 @@ class PortfolioHistoryRecentUserIT {
       current = current.plus(Duration.ofHours(1));
     }
     return points;
+  }
+
+  // ADR-0052: toda transacción pertenece a un portafolio. El esquema de prueba (ddl-auto) no
+  // trae el NOT NULL de Flyway, así que la semilla lo asigna como lo haría un alta real.
+  private UUID defaultPortfolio(User owner) {
+    return DefaultPortfolioSeeder.seed(portfolioRepository, owner.getId()).getPortfolioId();
   }
 }

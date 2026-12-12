@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.portfolio.domain.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,21 @@ import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 public interface PortfolioEntryRepository extends JpaRepository<PortfolioEntry, UUID> {
 
   List<PortfolioEntry> findByUserId(UUID userId);
+
+  List<PortfolioEntry> findByPortfolioId(UUID portfolioId);
+
+  List<PortfolioEntry> findByPortfolioIdIn(Collection<UUID> portfolioIds);
+
+  List<PortfolioEntry> findByPortfolioIdAndAssetSymbol(UUID portfolioId, String assetSymbol);
+
+  Optional<PortfolioEntry> findByPortfolioIdAndAssetSymbolAndPositionCurrency(
+      UUID portfolioId, String assetSymbol, String positionCurrency);
+
+  long countByPortfolioId(UUID portfolioId);
+
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("DELETE FROM PortfolioEntry p WHERE p.portfolioId = :portfolioId")
+  int deleteByPortfolioId(@Param("portfolioId") UUID portfolioId);
 
   /** Una por moneda (ADR-0032 D2): NVDA en pesos y NVDA en dólares son dos posiciones. */
   List<PortfolioEntry> findByUserIdAndAssetSymbol(UUID userId, String assetSymbol);

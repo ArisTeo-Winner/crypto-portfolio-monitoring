@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioChartPointResponse;
@@ -17,12 +19,10 @@ import com.mx.cryptomonitor.portfolio.application.port.in.RealizedGainsQueryPort
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioHistoryStorePort;
 import com.mx.cryptomonitor.portfolio.application.port.out.PortfolioTransactionSnapshot;
 import com.mx.cryptomonitor.portfolio.application.port.out.TransactionHistoryPort;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.RealizedPnLPoint;
 
-import lombok.RequiredArgsConstructor;
-
 @Service
-@RequiredArgsConstructor
 public class PortfolioHistoricalService implements PortfolioChartPort {
 
   private static final int MONEY_SCALE = 2;
@@ -32,6 +32,48 @@ public class PortfolioHistoricalService implements PortfolioChartPort {
   private final TransactionHistoryPort transactionHistoryPort;
   private final RealizedPnLService realizedPnLService;
   private final PortfolioRangeValidator rangeValidator;
+  private final PortfolioScopeResolver scopeResolver;
+
+  @Autowired
+  public PortfolioHistoricalService(
+      EquitySnapshotService equitySnapshotService,
+      TransactionHistoryPort transactionHistoryPort,
+      RealizedPnLService realizedPnLService,
+      PortfolioRangeValidator rangeValidator,
+      ObjectProvider<PortfolioScopeResolver> scopeResolver) {
+    this(
+        equitySnapshotService,
+        transactionHistoryPort,
+        realizedPnLService,
+        rangeValidator,
+        scopeResolver == null ? null : scopeResolver.getIfAvailable());
+  }
+
+  public PortfolioHistoricalService(
+      EquitySnapshotService equitySnapshotService,
+      TransactionHistoryPort transactionHistoryPort,
+      RealizedPnLService realizedPnLService,
+      PortfolioRangeValidator rangeValidator) {
+    this(
+        equitySnapshotService,
+        transactionHistoryPort,
+        realizedPnLService,
+        rangeValidator,
+        (PortfolioScopeResolver) null);
+  }
+
+  private PortfolioHistoricalService(
+      EquitySnapshotService equitySnapshotService,
+      TransactionHistoryPort transactionHistoryPort,
+      RealizedPnLService realizedPnLService,
+      PortfolioRangeValidator rangeValidator,
+      PortfolioScopeResolver scopeResolver) {
+    this.equitySnapshotService = equitySnapshotService;
+    this.transactionHistoryPort = transactionHistoryPort;
+    this.realizedPnLService = realizedPnLService;
+    this.rangeValidator = rangeValidator;
+    this.scopeResolver = scopeResolver;
+  }
 
   @Override
   public List<PortfolioChartPointResponse> getEquityHistory(UUID userId, String range) {
@@ -71,10 +113,22 @@ public class PortfolioHistoricalService implements PortfolioChartPort {
   @Override
   public List<PortfolioChartPointResponse> getRealizedPnl(
       UUID userId, String range, RealizedGainsQueryPort.CostingMethod method) {
+    return getRealizedPnl(userId, PortfolioScope.overview(), range, method);
+  }
+
+  @Override
+  public List<PortfolioChartPointResponse> getRealizedPnl(
+      UUID userId,
+      PortfolioScope scope,
+      String range,
+      RealizedGainsQueryPort.CostingMethod method) {
     int rangeDays = rangeValidator.validate(range);
     Instant cutoff = Instant.now().minusSeconds((long) rangeDays * 24L * 60L * 60L);
     List<PortfolioTransactionSnapshot> snapshots =
-        transactionHistoryPort.getTransactionsByUser(userId);
+        scopeResolver != null
+            ? transactionHistoryPort.getTransactionsByUserAndPortfolios(
+                userId, scopeResolver.includedPortfolioIds(userId, scope))
+            : transactionHistoryPort.getTransactionsByUser(userId);
     // Costo promedio: la ganancia ya guardada por transacción. FIFO: se calcula sobre el efectivo
     // de cada operación (ADR-0045 D10); el historial completo hace falta para emparejar lotes.
     List<RealizedPnLPoint> points =

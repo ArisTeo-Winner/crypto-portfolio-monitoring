@@ -69,12 +69,15 @@ public class DividendReconciliationService implements DividendReconciliationUseC
     int adjusted = 0;
     for (DividendDetail detail : accrued) {
       LocalDate exDate = detail.getExDividendDate();
+      UUID portfolioId = detail.getTransaction().getPortfolioId();
       BigDecimal entitled =
           exDate == null
               ? BigDecimal.ZERO
               : entitlementCalculator
-                  .entitledQuantityByUser(userHistory, exDate)
-                  .getOrDefault(userId, BigDecimal.ZERO);
+                  .entitledQuantityByPortfolio(userHistory, exDate)
+                  .getOrDefault(
+                      new DividendEntitlementCalculator.HolderScope(userId, portfolioId),
+                      BigDecimal.ZERO);
       if (entitled.signum() <= 0) {
         UUID dividendTxId = detail.getTransaction().getTransactionId();
         transactionRepository.deleteById(dividendTxId);

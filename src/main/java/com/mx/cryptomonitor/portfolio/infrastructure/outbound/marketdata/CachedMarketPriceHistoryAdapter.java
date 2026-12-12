@@ -61,6 +61,12 @@ public class CachedMarketPriceHistoryAdapter implements MarketPriceHistoryPort {
       return waitForCachedLoad(assetType, symbol, parsedRange.value());
     }
     try {
+      // Quien leyó la caché vacía justo antes de que otro hilo guardara y soltara el candado
+      // obtiene el candado con la serie ya guardada: se relee para no volver a llamar al proveedor.
+      List<PricePoint> loadedMeanwhile = getCachedByKey(assetType, symbol, parsedRange.value());
+      if (!loadedMeanwhile.isEmpty()) {
+        return loadedMeanwhile;
+      }
       List<PricePoint> prices = fetchWithFallback(assetType, symbol, parsedRange);
       storeIfNonEmpty(assetType, symbol, parsedRange.value(), prices, parsedRange.ttl());
       return prices;
@@ -81,6 +87,10 @@ public class CachedMarketPriceHistoryAdapter implements MarketPriceHistoryPort {
       return waitForCachedLoad(assetType, symbol, cacheKey);
     }
     try {
+      List<PricePoint> loadedMeanwhile = getCachedByKey(assetType, symbol, cacheKey);
+      if (!loadedMeanwhile.isEmpty()) {
+        return loadedMeanwhile;
+      }
       List<PricePoint> prices = fetchWithFallback(assetType, symbol, chartResolution);
       storeIfNonEmpty(assetType, symbol, cacheKey, prices, deriveTtl(chartResolution));
       return prices;

@@ -12,4 +12,13 @@ public interface TransactionQueryUseCase {
 
   List<TransactionResponse> getTransactionsUser(
       UUID userId, String assetSymbol, String assetType, String transactionType);
+
+  default List<TransactionResponse> getTransactionsUser(
+      UUID userId,
+      String portfolioId,
+      String assetSymbol,
+      String assetType,
+      String transactionType) {
+    return getTransactionsUser(userId, assetSymbol, assetType, transactionType);
+  }
 }

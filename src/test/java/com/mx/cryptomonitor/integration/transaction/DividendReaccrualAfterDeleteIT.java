@@ -49,7 +49,7 @@ class DividendReaccrualAfterDeleteIT extends UserModuleIntegrationTest {
 
   @Test
   void reaccruesDividendAfterDeletingAndReregisteringTheHolding() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // El proveedor reporta un dividendo con ex-date 2024-06-10.
     when(dividendProvider.fetchDividends(SYMBOL))

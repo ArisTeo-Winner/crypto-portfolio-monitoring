@@ -188,6 +188,25 @@ public abstract class UserModuleIntegrationTest {
   }
 
   /**
+   * Como {@link #registerAndLogin()}, y además crea el primer portafolio del usuario por la API,
+   * igual que en el onboarding. Una cuenta nueva no tiene portafolios (ADR-0052 R3b) y registrar un
+   * movimiento sin ninguno responde {@code 400 PORTFOLIO_REQUIRED}.
+   */
+  protected Tokens registerLoginAndCreatePortfolio() throws Exception {
+    Tokens tokens = registerAndLogin();
+    mockMvc
+        .perform(
+            post("/api/v1/me/portfolios")
+                .header("Authorization", "Bearer " + tokens.accessToken())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"Mi portafolio\",\"icon\":{\"type\":\"GENERATED\"},\"colorToken\":1}"))
+        .andExpect(status().isCreated());
+    return tokens;
+  }
+
+  /**
    * Registers a fresh user, promotes it to {@code ROLE_ADMIN} in the database, and logs in. The
    * authorities are reloaded from the DB on every request, so the returned token carries ADMIN.
    *

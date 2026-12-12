@@ -32,6 +32,9 @@ public class StatementImportJob {
   @Column(name = "user_id", nullable = false)
   private UUID userId;
 
+  @Column(name = "portfolio_id")
+  private UUID portfolioId;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "job_type", nullable = false, length = 30)
   private StatementImportJobType jobType;

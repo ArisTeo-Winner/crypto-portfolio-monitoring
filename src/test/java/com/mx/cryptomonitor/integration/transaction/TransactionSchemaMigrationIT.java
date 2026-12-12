@@ -225,16 +225,31 @@ class TransactionSchemaMigrationIT {
                   + "@test.com',"
                   + " 'hash', true, NOW(), NOW())");
 
+      // R3b (ADR-0052): sin portafolio el trigger rechaza la fila; se crea uno explícito.
+      UUID workspaceId = UUID.randomUUID();
+      conn.createStatement()
+          .execute(
+              "INSERT INTO portfolios"
+                  + " (portfolio_id, user_id, name, icon_type, color_token, is_default,"
+                  + "  was_default, include_in_overview, sort_order, created_at, updated_at)"
+                  + " VALUES ('"
+                  + workspaceId
+                  + "', '"
+                  + userId
+                  + "', 'Mi portafolio', 'GENERATED', 1, TRUE, FALSE, TRUE, 0, NOW(), NOW())");
+
       conn.createStatement()
           .execute(
               "INSERT INTO transaction"
-                  + " (transaction_id, user_id, portfolio_entry_id, asset_symbol, asset_type,"
-                  + "  transaction_type, quantity, price_per_unit, total_value,"
+                  + " (transaction_id, user_id, portfolio_id, portfolio_entry_id, asset_symbol,"
+                  + "  asset_type, transaction_type, quantity, price_per_unit, total_value,"
                   + "  created_at, updated_at)"
                   + " VALUES ('"
                   + txId
                   + "', '"
                   + userId
+                  + "', '"
+                  + workspaceId
                   + "', '"
                   + portfolioId
                   + "',"

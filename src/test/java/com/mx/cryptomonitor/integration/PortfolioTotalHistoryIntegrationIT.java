@@ -32,7 +32,10 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.jayway.jsonpath.JsonPath;
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -50,6 +53,7 @@ class PortfolioTotalHistoryIntegrationIT extends InfraIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private TransactionRepository transactionRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
   @Autowired private UserRepository userRepository;
 
   private User firstUser;
@@ -168,6 +172,7 @@ class PortfolioTotalHistoryIntegrationIT extends InfraIntegrationTest {
       User user, String symbol, BigDecimal quantity, OffsetDateTime time) {
     return Transaction.builder()
         .user(user)
+        .portfolioId(defaultPortfolio(user))
         .portfolioEntryId(UUID.randomUUID())
         .assetSymbol(symbol)
         .assetType(AssetType.CRYPTO)
@@ -187,5 +192,11 @@ class PortfolioTotalHistoryIntegrationIT extends InfraIntegrationTest {
         new TestingAuthenticationToken(user.getEmail(), null, "ROLE_USER");
     authentication.setAuthenticated(true);
     return authentication;
+  }
+
+  // ADR-0052: toda transacción pertenece a un portafolio. El esquema de prueba (ddl-auto) no
+  // trae el NOT NULL de Flyway, así que la semilla lo asigna como lo haría un alta real.
+  private UUID defaultPortfolio(User owner) {
+    return DefaultPortfolioSeeder.seed(portfolioRepository, owner.getId()).getPortfolioId();
   }
 }

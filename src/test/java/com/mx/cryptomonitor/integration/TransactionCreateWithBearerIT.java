@@ -32,6 +32,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.jayway.jsonpath.JsonPath;
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.asset.application.dto.AssetCatalogDto;
 import com.mx.cryptomonitor.asset.application.port.out.CatalogStorePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
@@ -60,6 +62,7 @@ class TransactionCreateWithBearerIT {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private UserRepository userRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
   @Autowired private RoleRepository roleRepository;
   @Autowired private TransactionRepository transactionRepository;
   @Autowired private PortfolioEntryRepository portfolioEntryRepository;
@@ -756,7 +759,9 @@ class TransactionCreateWithBearerIT {
     user.setActive(true);
     user.setRoles(new ArrayList<>());
     user.getRoles().add(roleUser());
-    return userRepository.save(user);
+    User saved = userRepository.save(user);
+    DefaultPortfolioSeeder.seed(portfolioRepository, saved.getId());
+    return saved;
   }
 
   private Role roleUser() {
@@ -958,14 +963,19 @@ class TransactionCreateWithBearerIT {
 
   private void persistStockTransaction(
       User user, String symbol, String quantity, String pricePerUnit, String transactionDate) {
+    // Overview solo lee filas de portafolios incluidos (ADR-0052); sin portfolioId la fila no se ve.
+    UUID portfolioId =
+        DefaultPortfolioSeeder.seed(portfolioRepository, user.getId()).getPortfolioId();
     PortfolioEntry portfolioEntry = new PortfolioEntry();
     portfolioEntry.setUserId(user.getId());
+    portfolioEntry.setPortfolioId(portfolioId);
     portfolioEntry.setAssetSymbol(symbol);
     portfolioEntry.setAssetType("STOCK");
     portfolioEntryRepository.save(portfolioEntry);
 
     Transaction transaction = new Transaction();
     transaction.setUser(user);
+    transaction.setPortfolioId(portfolioId);
     transaction.setPortfolioEntryId(portfolioEntry.getPortfolioEntryId());
     transaction.setAssetSymbol(symbol);
     transaction.setAssetType(AssetType.STOCK);

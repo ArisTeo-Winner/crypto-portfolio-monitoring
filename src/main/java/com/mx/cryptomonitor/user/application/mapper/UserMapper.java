@@ -27,6 +27,7 @@ public interface UserMapper {
   @Mapping(target = "passwordHash", source = "password")
   @Mapping(target = "preferredCurrency", ignore = true)
   @Mapping(target = "timezone", ignore = true)
+  @Mapping(target = "lastActivePortfolioId", ignore = true)
   User toEntity(UserRegistrationRequest request);
 
   // Mapeo de User a UserResponse

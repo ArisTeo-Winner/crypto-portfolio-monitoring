@@ -35,7 +35,13 @@ public enum AuditEventType {
   RATEBOOK_DRAFT_DISCARDED(AuditOutcome.SUCCESS, true),
   RATEBOOK_PUBLISHED(AuditOutcome.SUCCESS, true),
   RATEBOOK_WITHDRAWN(AuditOutcome.SUCCESS, true),
-  RATEBOOK_ACTION_FAILED(AuditOutcome.FAILURE, false);
+  RATEBOOK_ACTION_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0052: ciclo de vida de espacios de trabajo (portafolios).
+  PORTFOLIO_CREATED(AuditOutcome.SUCCESS, true),
+  PORTFOLIO_UPDATED(AuditOutcome.SUCCESS, true),
+  PORTFOLIO_DELETED(AuditOutcome.SUCCESS, true),
+  PORTFOLIO_RESTORED(AuditOutcome.SUCCESS, true),
+  PORTFOLIO_ACTION_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

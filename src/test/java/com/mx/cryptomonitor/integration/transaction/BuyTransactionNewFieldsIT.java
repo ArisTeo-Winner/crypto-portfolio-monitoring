@@ -37,7 +37,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void buyWithAllNewFieldsPersistsThemToDb() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -94,7 +94,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
                 "marketCap", "0",
                 "updatedAt", "2026-06-10T00:00:00Z"));
 
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -120,7 +120,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void buyWithoutAssetNameAndSymbolNotInRedisLeavesAssetNameNull() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -146,7 +146,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void buyIsIdempotentWithSameKey() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     String idempotencyKey = UUID.randomUUID().toString();
 
     String body =
@@ -198,7 +198,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void buyGovernmentBondPersistsBondSpecificFields() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """
@@ -243,7 +243,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void sellStockOnBmvPersistsExchangeAndCurrency() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // Require a prior BUY so the portfolio has sufficient holdings to sell.
     mockMvc
@@ -304,7 +304,7 @@ class BuyTransactionNewFieldsIT extends UserModuleIntegrationTest {
 
   @Test
   void buyWithOptionalFieldsOmittedDefaultsToNullAndFalse() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     String body =
         """

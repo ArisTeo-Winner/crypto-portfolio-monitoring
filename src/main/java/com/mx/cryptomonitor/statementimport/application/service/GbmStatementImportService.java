@@ -42,6 +42,12 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
 
   @Override
   public StatementImportResult importStatement(UUID userId, UploadedDocument document) {
+    return importStatement(userId, document, null);
+  }
+
+  @Override
+  public StatementImportResult importStatement(
+      UUID userId, UploadedDocument document, UUID portfolioId) {
     GbmStatementParseResult parseResult = statementParser.parse(document.content());
 
     int accepted = 0;
@@ -51,7 +57,7 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
     List<String> messages = new ArrayList<>();
 
     for (ParsedStatementRow row : parseResult.rows()) {
-      RowOutcome outcome = processRow(userId, parseResult.contractNumber(), row);
+      RowOutcome outcome = processRow(userId, portfolioId, parseResult.contractNumber(), row);
       switch (outcome.category()) {
         case ACCEPTED -> accepted++;
         case DUPLICATE -> duplicate++;
@@ -67,18 +73,19 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
         document.fileName(), accepted, duplicate, skipped, rejected, messages);
   }
 
-  private RowOutcome processRow(UUID userId, String contractNumber, ParsedStatementRow row) {
+  private RowOutcome processRow(
+      UUID userId, UUID portfolioId, String contractNumber, ParsedStatementRow row) {
     return switch (row.kind()) {
       case NOISE -> new RowOutcome(
           Category.SKIPPED, "Omitido (%s) folio=%s".formatted(row.description(), row.folio()));
-      case REPORTO_SNAPSHOT -> registerReportoSnapshot(userId, contractNumber, row);
-      case FOREX_BUY, FOREX_SELL -> registerForex(userId, contractNumber, row);
-      case EQUITY_BUY, EQUITY_SELL -> registerEquity(userId, contractNumber, row);
+      case REPORTO_SNAPSHOT -> registerReportoSnapshot(userId, portfolioId, contractNumber, row);
+      case FOREX_BUY, FOREX_SELL -> registerForex(userId, portfolioId, contractNumber, row);
+      case EQUITY_BUY, EQUITY_SELL -> registerEquity(userId, portfolioId, contractNumber, row);
     };
   }
 
   private RowOutcome registerReportoSnapshot(
-      UUID userId, String contractNumber, ParsedStatementRow row) {
+      UUID userId, UUID portfolioId, String contractNumber, ParsedStatementRow row) {
     String idempotencyKey =
         StatementIdempotencyKeys.sha256(
             "gbm-statement-reporto", contractNumber, row.emisora(), row.operationDate().toString());
@@ -102,10 +109,11 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
             row.couponRate(),
             Boolean.FALSE);
 
-    return registerBuy(userId, idempotencyKey, request, row.emisora());
+    return registerBuy(userId, portfolioId, idempotencyKey, request, row.emisora());
   }
 
-  private RowOutcome registerForex(UUID userId, String contractNumber, ParsedStatementRow row) {
+  private RowOutcome registerForex(
+      UUID userId, UUID portfolioId, String contractNumber, ParsedStatementRow row) {
     String idempotencyKey =
         StatementIdempotencyKeys.sha256(
             "gbm-statement-movement", contractNumber, String.valueOf(row.folio()));
@@ -128,7 +136,7 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
               null,
               null,
               Boolean.FALSE);
-      return registerBuy(userId, idempotencyKey, request, FOREX_SYMBOL);
+      return registerBuy(userId, portfolioId, idempotencyKey, request, FOREX_SYMBOL);
     }
 
     SellTransactionRequest request =
@@ -148,10 +156,11 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
             null,
             null,
             Boolean.FALSE);
-    return registerSell(userId, idempotencyKey, request, FOREX_SYMBOL);
+    return registerSell(userId, portfolioId, idempotencyKey, request, FOREX_SYMBOL);
   }
 
-  private RowOutcome registerEquity(UUID userId, String contractNumber, ParsedStatementRow row) {
+  private RowOutcome registerEquity(
+      UUID userId, UUID portfolioId, String contractNumber, ParsedStatementRow row) {
     String idempotencyKey =
         StatementIdempotencyKeys.sha256(
             "gbm-statement-movement", contractNumber, String.valueOf(row.folio()));
@@ -175,7 +184,7 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
               null,
               null,
               Boolean.FALSE);
-      return registerBuy(userId, idempotencyKey, request, assetSymbol);
+      return registerBuy(userId, portfolioId, idempotencyKey, request, assetSymbol);
     }
 
     SellTransactionRequest request =
@@ -195,15 +204,20 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
             null,
             null,
             Boolean.FALSE);
-    return registerSell(userId, idempotencyKey, request, assetSymbol);
+    return registerSell(userId, portfolioId, idempotencyKey, request, assetSymbol);
   }
 
   private RowOutcome registerBuy(
-      UUID userId, String idempotencyKey, BuyTransactionRequest request, String assetSymbol) {
+      UUID userId,
+      UUID portfolioId,
+      String idempotencyKey,
+      BuyTransactionRequest request,
+      String assetSymbol) {
     OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
+    BuyTransactionRequest scoped = withPortfolio(request, portfolioId);
     try {
       TransactionResponse response =
-          transactionCommandUseCase.registerBuyTransaction(userId, request, idempotencyKey);
+          transactionCommandUseCase.registerBuyTransaction(userId, scoped, idempotencyKey);
       transactionCommandUseCase.tagImportSource(
           userId, response.transactionId(), TransactionOrigin.GBM_STATEMENT);
       return classifyOutcome(response, before, assetSymbol);
@@ -215,11 +229,16 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
   }
 
   private RowOutcome registerSell(
-      UUID userId, String idempotencyKey, SellTransactionRequest request, String assetSymbol) {
+      UUID userId,
+      UUID portfolioId,
+      String idempotencyKey,
+      SellTransactionRequest request,
+      String assetSymbol) {
     OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
+    SellTransactionRequest scoped = withPortfolio(request, portfolioId);
     try {
       TransactionResponse response =
-          transactionCommandUseCase.registerSellTransaction(userId, request, idempotencyKey);
+          transactionCommandUseCase.registerSellTransaction(userId, scoped, idempotencyKey);
       transactionCommandUseCase.tagImportSource(
           userId, response.transactionId(), TransactionOrigin.GBM_STATEMENT);
       return classifyOutcome(response, before, assetSymbol);
@@ -228,6 +247,60 @@ public class GbmStatementImportService implements ImportGbmStatementUseCase {
       return new RowOutcome(
           Category.REJECTED, "Error al registrar " + assetSymbol + ": " + ex.getMessage());
     }
+  }
+
+  private static BuyTransactionRequest withPortfolio(BuyTransactionRequest r, UUID portfolioId) {
+    return portfolioId == null
+        ? r
+        : new BuyTransactionRequest(
+            r.assetSymbol(),
+            r.assetType(),
+            r.quantity(),
+            r.pricePerUnit(),
+            r.fee(),
+            r.transactionDate(),
+            r.notes(),
+            r.assetName(),
+            r.exchange(),
+            r.broker(),
+            r.currency(),
+            r.faceValue(),
+            r.maturityDate(),
+            r.couponRate(),
+            r.autoReinvestment(),
+            r.brokerCommission(),
+            r.brokerIva(),
+            r.otherFees(),
+            r.localExecutionTime(),
+            r.settledAmount(),
+            portfolioId);
+  }
+
+  private static SellTransactionRequest withPortfolio(SellTransactionRequest r, UUID portfolioId) {
+    return portfolioId == null
+        ? r
+        : new SellTransactionRequest(
+            r.assetSymbol(),
+            r.assetType(),
+            r.quantity(),
+            r.pricePerUnit(),
+            r.fee(),
+            r.transactionDate(),
+            r.notes(),
+            r.assetName(),
+            r.exchange(),
+            r.broker(),
+            r.currency(),
+            r.faceValue(),
+            r.maturityDate(),
+            r.couponRate(),
+            r.autoReinvestment(),
+            r.brokerCommission(),
+            r.brokerIva(),
+            r.otherFees(),
+            r.localExecutionTime(),
+            r.settledAmount(),
+            portfolioId);
   }
 
   private RowOutcome classifyOutcome(

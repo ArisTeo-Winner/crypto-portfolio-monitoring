@@ -2,6 +2,7 @@ package com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest;
 
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -12,7 +13,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mx.cryptomonitor.portfolio.application.port.in.GetPortfolioTotalHistoryUseCase;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioPerformancePresentationService;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioHistoryResult;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.mapper.PortfolioResponseMapper;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.security.PortfolioHistoryRateLimiter;
@@ -33,11 +36,13 @@ import lombok.extern.slf4j.Slf4j;
 public class PortfolioTotalHistoryController {
 
   private static final String LEGACY_MEDIA_TYPE = "application/vnd.portfolio.v1+json";
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
 
   private final GetPortfolioTotalHistoryUseCase getPortfolioTotalHistoryUseCase;
   private final CurrentUserPort currentUserPort;
   private final PortfolioHistoryRateLimiter portfolioHistoryRateLimiter;
   private final PortfolioPerformancePresentationService portfolioPerformancePresentationService;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Operation(
       summary = "Obtener historico agregado del portafolio",
@@ -63,10 +68,12 @@ public class PortfolioTotalHistoryController {
       @Parameter(description = "Alias of assetTypes (singular form accepted for compatibility)")
           @RequestParam(required = false)
           String assetType,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     portfolioHistoryRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
 
     // Accept both ?assetType=CRYPTO (singular, used by frontend) and ?assetTypes=CRYPTO,STOCK
     String resolvedAssetTypes = assetTypes != null ? assetTypes : assetType;
@@ -74,27 +81,35 @@ public class PortfolioTotalHistoryController {
     String acceptHeader = request.getHeader("Accept");
     if (LEGACY_MEDIA_TYPE.equals(acceptHeader)) {
       // El formato legado sigue en dólares (ADR-0044 D7).
-      return ResponseEntity.ok(
-          PortfolioResponseMapper.toLegacySeries(
-              compute(userId, range, resolvedAssetTypes, "USD")));
+      return ResponseEntity.ok()
+          .cacheControl(CacheControl.noStore().cachePrivate())
+          .header(SCOPE_HEADER, scope.headerValue())
+          .body(
+              PortfolioResponseMapper.toLegacySeries(
+                  compute(userId, scope, range, resolvedAssetTypes, "USD")));
     }
     // ADR-0044: la serie y sus métricas se calculan en la moneda base del usuario.
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
-    return ResponseEntity.ok(
-        portfolioPerformancePresentationService.presentHistoryComputedIn(
-            base ->
-                PortfolioResponseMapper.toEnrichedResponse(
-                    compute(userId, range, resolvedAssetTypes, base)),
-            displayCurrency));
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(
+            portfolioPerformancePresentationService.presentHistoryComputedIn(
+                base ->
+                    PortfolioResponseMapper.toEnrichedResponse(
+                        compute(userId, scope, range, resolvedAssetTypes, base)),
+                displayCurrency,
+                scope));
   }
 
   private PortfolioHistoryResult compute(
-      UUID userId, String range, String assetTypes, String baseCurrency) {
-    long started = System.currentTimeMillis();
+      UUID userId, PortfolioScope scope, String range, String assetTypes, String baseCurrency) {
+    long started = System.nanoTime();
     PortfolioHistoryResult result =
-        getPortfolioTotalHistoryUseCase.getTotalHistory(userId, range, assetTypes, baseCurrency);
+        getPortfolioTotalHistoryUseCase.getTotalHistory(
+            userId, scope, range, assetTypes, baseCurrency);
     log.info(
         "portfolio.history.generated userId={} range={} resolution={} points={} currency={}"
             + " durationMs={}",
@@ -103,7 +118,7 @@ public class PortfolioTotalHistoryController {
         result.resolution(),
         result.series().size(),
         baseCurrency,
-        System.currentTimeMillis() - started);
+        (System.nanoTime() - started) / 1_000_000L);
     return result;
   }
 }

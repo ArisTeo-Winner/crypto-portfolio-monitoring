@@ -42,7 +42,7 @@ class DividendAccrualFlowIT extends UserModuleIntegrationTest {
 
   @Test
   void detectedDividendAccruesToHolderWithTaxChain() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // El usuario compra 100 GOOGL antes de la ex-date -> tiene derecho.
     buyGoogl(tokens, "100", "2024-01-15T09:30:00Z");
@@ -98,7 +98,7 @@ class DividendAccrualFlowIT extends UserModuleIntegrationTest {
 
   @Test
   void dividendDoesNotAccrueToUserWhoBoughtOnExDate() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // Comprar el mismo dia ex NO da derecho (regla < estricta de ADR-0013). Simbolo propio para no
     // colisionar por la llave natural con el otro test (estado compartido entre metodos).

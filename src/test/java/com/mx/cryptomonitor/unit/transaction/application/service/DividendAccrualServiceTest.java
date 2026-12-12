@@ -67,8 +67,10 @@ class DividendAccrualServiceTest {
   void createsOneDividendPerEntitledUserWithTaxChainAndNyOperationDate() {
     when(transactionRepository.findByAssetSymbolOrderByTransactionDateAscCreatedAtAsc("GOOGL"))
         .thenReturn(List.of());
-    when(entitlementCalculator.entitledQuantityByUser(any(), eq(EX_DATE)))
-        .thenReturn(Map.of(userA, new BigDecimal("100")));
+    when(entitlementCalculator.entitledQuantityByPortfolio(any(), eq(EX_DATE)))
+        .thenReturn(
+            Map.of(
+                new DividendEntitlementCalculator.HolderScope(userA, null), new BigDecimal("100")));
     when(dividendDetailRepository
             .existsByTransaction_User_IdAndTransaction_AssetSymbolAndExDividendDate(
                 userA, "GOOGL", EX_DATE))
@@ -103,8 +105,10 @@ class DividendAccrualServiceTest {
   void skipsUsersAlreadyAccrued() {
     when(transactionRepository.findByAssetSymbolOrderByTransactionDateAscCreatedAtAsc("GOOGL"))
         .thenReturn(List.of());
-    when(entitlementCalculator.entitledQuantityByUser(any(), eq(EX_DATE)))
-        .thenReturn(Map.of(userA, new BigDecimal("100")));
+    when(entitlementCalculator.entitledQuantityByPortfolio(any(), eq(EX_DATE)))
+        .thenReturn(
+            Map.of(
+                new DividendEntitlementCalculator.HolderScope(userA, null), new BigDecimal("100")));
     when(dividendDetailRepository
             .existsByTransaction_User_IdAndTransaction_AssetSymbolAndExDividendDate(
                 userA, "GOOGL", EX_DATE))
@@ -121,7 +125,8 @@ class DividendAccrualServiceTest {
   void noEntitledHoldersIsNoOp() {
     when(transactionRepository.findByAssetSymbolOrderByTransactionDateAscCreatedAtAsc("GOOGL"))
         .thenReturn(List.of());
-    when(entitlementCalculator.entitledQuantityByUser(any(), eq(EX_DATE))).thenReturn(Map.of());
+    when(entitlementCalculator.entitledQuantityByPortfolio(any(), eq(EX_DATE)))
+        .thenReturn(Map.of());
 
     int created =
         service.accrue("GOOGL", "STOCK", EX_DATE, PAY_DATE, new BigDecimal("0.20"), "USD", null);

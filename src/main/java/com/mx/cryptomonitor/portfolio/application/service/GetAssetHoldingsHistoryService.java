@@ -29,6 +29,7 @@ import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolutionStrategy;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioAccountingTransaction;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
 import com.mx.cryptomonitor.portfolio.domain.model.Resolution;
 import com.mx.cryptomonitor.portfolio.domain.model.TimeValuePoint;
@@ -55,8 +56,28 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
   // ADR-0044 F3: null en las pruebas que no convierten; la serie queda en la moneda del listado.
   private final FxRateHistoryPort fxRateHistoryPort;
   private final CurrencyConverter currencyConverter;
+  private final PortfolioScopeResolver scopeResolver;
 
   @Autowired
+  public GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      ObjectProvider<DailyPriceHistoryStore> dailyPriceStore,
+      FxRateHistoryPort fxRateHistoryPort,
+      CurrencyConverter currencyConverter,
+      ObjectProvider<PortfolioScopeResolver> scopeResolver) {
+    this(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        stockSplitPort,
+        Clock.systemUTC(),
+        dailyPriceStore.getIfAvailable(),
+        fxRateHistoryPort,
+        currencyConverter,
+        scopeResolver == null ? null : scopeResolver.getIfAvailable());
+  }
+
   public GetAssetHoldingsHistoryService(
       MarketPriceHistoryPort marketPriceHistoryPort,
       AssetTransactionHistoryPort assetTransactionHistoryPort,
@@ -71,7 +92,8 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
         Clock.systemUTC(),
         dailyPriceStore.getIfAvailable(),
         fxRateHistoryPort,
-        currencyConverter);
+        currencyConverter,
+        null);
   }
 
   public GetAssetHoldingsHistoryService(
@@ -139,6 +161,26 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
       DailyPriceHistoryStore dailyPriceStore,
       FxRateHistoryPort fxRateHistoryPort,
       CurrencyConverter currencyConverter) {
+    this(
+        marketPriceHistoryPort,
+        assetTransactionHistoryPort,
+        stockSplitPort,
+        clock,
+        dailyPriceStore,
+        fxRateHistoryPort,
+        currencyConverter,
+        null);
+  }
+
+  private GetAssetHoldingsHistoryService(
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      AssetTransactionHistoryPort assetTransactionHistoryPort,
+      StockSplitPort stockSplitPort,
+      Clock clock,
+      DailyPriceHistoryStore dailyPriceStore,
+      FxRateHistoryPort fxRateHistoryPort,
+      CurrencyConverter currencyConverter,
+      PortfolioScopeResolver scopeResolver) {
     this.marketPriceHistoryPort = marketPriceHistoryPort;
     this.assetTransactionHistoryPort = assetTransactionHistoryPort;
     this.stockSplitPort = stockSplitPort;
@@ -150,6 +192,7 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
     this.dailyPriceStore = dailyPriceStore;
     this.fxRateHistoryPort = fxRateHistoryPort;
     this.currencyConverter = currencyConverter;
+    this.scopeResolver = scopeResolver;
   }
 
   /**
@@ -161,9 +204,18 @@ public class GetAssetHoldingsHistoryService implements GetAssetHoldingsHistoryUs
   @Override
   public AssetHoldingsHistoryResponse getAssetHoldingsHistory(
       UUID userId, String symbol, String range, String baseCurrency) {
+    return getAssetHoldingsHistory(userId, PortfolioScope.overview(), symbol, range, baseCurrency);
+  }
+
+  @Override
+  public AssetHoldingsHistoryResponse getAssetHoldingsHistory(
+      UUID userId, PortfolioScope scope, String symbol, String range, String baseCurrency) {
     HoldingsHistoryRange parsedRange = HoldingsHistoryRange.parse(range);
     List<PortfolioTransactionSnapshot> snapshots =
-        assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, symbol);
+        scopeResolver != null
+            ? assetTransactionHistoryPort.getTransactionsByUserAndSymbolAndPortfolios(
+                userId, symbol, scopeResolver.includedPortfolioIds(userId, scope))
+            : assetTransactionHistoryPort.getTransactionsByUserAndSymbol(userId, symbol);
     if (snapshots.isEmpty()) {
       return new AssetHoldingsHistoryResponse(
           List.of(),

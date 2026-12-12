@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.portfolio.infrastructure.outbound.persistence;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -21,6 +22,21 @@ public class PortfolioAssetUniverseAdapter implements PortfolioAssetUniversePort
   @Override
   public List<PortfolioAssetReference> getAssetsByUser(UUID userId) {
     return portfolioEntryRepository.findByUserId(userId).stream()
+        .map(
+            entry ->
+                new PortfolioAssetReference(
+                    AssetType.from(entry.getAssetType()),
+                    entry.getAssetSymbol().trim().toUpperCase(Locale.ROOT)))
+        .distinct()
+        .toList();
+  }
+
+  @Override
+  public List<PortfolioAssetReference> getAssetsByPortfolios(Collection<UUID> portfolioIds) {
+    if (portfolioIds == null || portfolioIds.isEmpty()) {
+      return List.of();
+    }
+    return portfolioEntryRepository.findByPortfolioIdIn(portfolioIds).stream()
         .map(
             entry ->
                 new PortfolioAssetReference(

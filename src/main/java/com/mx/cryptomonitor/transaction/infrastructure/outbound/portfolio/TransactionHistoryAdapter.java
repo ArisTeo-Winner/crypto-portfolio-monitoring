@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.transaction.infrastructure.outbound.portfolio;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,12 +36,41 @@ public class TransactionHistoryAdapter
   }
 
   @Override
+  public List<PortfolioTransactionSnapshot> getTransactionsByUserAndPortfolios(
+      UUID userId, Collection<UUID> portfolioIds) {
+    if (portfolioIds == null || portfolioIds.isEmpty()) {
+      return List.of();
+    }
+    Map<UUID, BigDecimal> taxByTransaction = taxWithheldByTransaction(userId);
+    return transactionRepository
+        .findByUserIdAndPortfolioIdInOrderByTransactionDateAscCreatedAtAsc(userId, portfolioIds)
+        .stream()
+        .map(transaction -> toSnapshot(transaction, taxByTransaction))
+        .toList();
+  }
+
+  @Override
   public List<PortfolioTransactionSnapshot> getTransactionsByUserAndSymbol(
       UUID userId, String symbol) {
     Map<UUID, BigDecimal> taxByTransaction = taxWithheldByTransaction(userId);
     return transactionRepository
         .findByUserIdAndAssetSymbolOrderByTransactionDateAscCreatedAtAsc(
             userId, symbol.trim().toUpperCase())
+        .stream()
+        .map(transaction -> toSnapshot(transaction, taxByTransaction))
+        .toList();
+  }
+
+  @Override
+  public List<PortfolioTransactionSnapshot> getTransactionsByUserAndSymbolAndPortfolios(
+      UUID userId, String symbol, Collection<UUID> portfolioIds) {
+    if (portfolioIds == null || portfolioIds.isEmpty()) {
+      return List.of();
+    }
+    Map<UUID, BigDecimal> taxByTransaction = taxWithheldByTransaction(userId);
+    return transactionRepository
+        .findByUserIdAndAssetSymbolAndPortfolioIdInOrderByTransactionDateAscCreatedAtAsc(
+            userId, symbol.trim().toUpperCase(), portfolioIds)
         .stream()
         .map(transaction -> toSnapshot(transaction, taxByTransaction))
         .toList();
@@ -73,6 +103,7 @@ public class TransactionHistoryAdapter
         transaction.getCouponRate(),
         transaction.getMic(),
         // ADR-0045 D2: la regla del costo vive en el ledger; portfolio recibe el resultado.
-        transaction.settledCash(taxWithheld));
+        transaction.settledCash(taxWithheld),
+        transaction.getPortfolioId());
   }
 }

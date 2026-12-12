@@ -71,6 +71,7 @@ class TransactionTest {
         new PortfolioEntry(
             null,
             testUser.getId(),
+            null,
             "BTC",
             "CRYPTO",
             "USD",

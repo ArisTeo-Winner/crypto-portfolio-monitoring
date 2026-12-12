@@ -32,9 +32,14 @@ public class TransactionRealizedPnlService {
 
     for (Transaction transaction : transactions) {
       String transactionType = normalize(transaction.getTransactionType());
+      String portfolioKey =
+          transaction.getPortfolioId() == null
+              ? "DEFAULT"
+              : transaction.getPortfolioId().toString();
       CostBasisState state =
           statesByAsset.computeIfAbsent(
-              transaction.getAssetSymbol().toUpperCase(), ignored -> new CostBasisState());
+              portfolioKey + ":" + transaction.getAssetSymbol().toUpperCase(),
+              ignored -> new CostBasisState());
 
       // ADR-0045 D2: costo y lo recibido son el efectivo de la operación (neto del comprobante si
       // lo hay), con la misma regla que usa portfolio.

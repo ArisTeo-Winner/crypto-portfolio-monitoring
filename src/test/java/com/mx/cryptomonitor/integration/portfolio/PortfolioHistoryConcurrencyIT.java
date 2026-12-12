@@ -42,8 +42,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
 import com.mx.cryptomonitor.portfolio.application.port.out.MarketPriceHistoryPort;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
@@ -91,6 +94,7 @@ class PortfolioHistoryConcurrencyIT extends InfraIntegrationTest {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private UserRepository userRepository;
   @Autowired private TransactionRepository transactionRepository;
+  @Autowired private PortfolioRepository portfolioRepository;
 
   // Mock the port (not the provider) so stubs are guaranteed to intercept regardless
   // of how Spring wires the CachedMarketPriceHistoryAdapter chain internally.
@@ -399,6 +403,7 @@ class PortfolioHistoryConcurrencyIT extends InfraIntegrationTest {
       User user, String symbol, BigDecimal qty, BigDecimal price, OffsetDateTime date) {
     return Transaction.builder()
         .user(user)
+        .portfolioId(defaultPortfolio(user))
         .portfolioEntryId(UUID.randomUUID())
         .assetSymbol(symbol)
         .assetType(com.mx.cryptomonitor.transaction.domain.model.AssetType.CRYPTO)
@@ -446,4 +451,10 @@ class PortfolioHistoryConcurrencyIT extends InfraIntegrationTest {
 
   private record RequestResult(
       int statusCode, List<JsonNode> series, long durationMs, Throwable error) {}
+
+  // ADR-0052: toda transacción pertenece a un portafolio. El esquema de prueba (ddl-auto) no
+  // trae el NOT NULL de Flyway, así que la semilla lo asigna como lo haría un alta real.
+  private UUID defaultPortfolio(User owner) {
+    return DefaultPortfolioSeeder.seed(portfolioRepository, owner.getId()).getPortfolioId();
+  }
 }

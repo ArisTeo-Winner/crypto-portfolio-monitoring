@@ -76,8 +76,8 @@ public class DividendAccrualService implements DividendAccrualUseCase {
     String symbol = assetSymbol.trim().toUpperCase();
     List<Transaction> history =
         transactionRepository.findByAssetSymbolOrderByTransactionDateAscCreatedAtAsc(symbol);
-    Map<UUID, BigDecimal> entitled =
-        entitlementCalculator.entitledQuantityByUser(history, exDividendDate);
+    Map<DividendEntitlementCalculator.HolderScope, BigDecimal> entitled =
+        entitlementCalculator.entitledQuantityByPortfolio(history, exDividendDate);
     if (entitled.isEmpty()) {
       return 0;
     }
@@ -98,11 +98,19 @@ public class DividendAccrualService implements DividendAccrualUseCase {
     DividendWithholdingRateResolver.ResolvedWithholding withholding =
         withholdingRates.resolve(originCountry, withholdingDate);
     int created = 0;
-    for (Map.Entry<UUID, BigDecimal> holder : entitled.entrySet()) {
-      UUID userId = holder.getKey();
-      if (dividendDetailRepository
-          .existsByTransaction_User_IdAndTransaction_AssetSymbolAndExDividendDate(
-              userId, symbol, exDividendDate)) {
+    for (Map.Entry<DividendEntitlementCalculator.HolderScope, BigDecimal> holder :
+        entitled.entrySet()) {
+      UUID userId = holder.getKey().userId();
+      UUID portfolioId = holder.getKey().portfolioId();
+      boolean alreadyExists =
+          portfolioId != null
+              ? dividendDetailRepository
+                  .existsByTransaction_User_IdAndTransaction_PortfolioIdAndTransaction_AssetSymbolAndExDividendDate(
+                      userId, portfolioId, symbol, exDividendDate)
+              : dividendDetailRepository
+                  .existsByTransaction_User_IdAndTransaction_AssetSymbolAndExDividendDate(
+                      userId, symbol, exDividendDate);
+      if (alreadyExists) {
         continue;
       }
       try {
@@ -126,12 +134,15 @@ public class DividendAccrualService implements DividendAccrualUseCase {
                 null,
                 currency,
                 exchange,
-                dividendPerShare);
+                dividendPerShare,
+                null,
+                null,
+                portfolioId);
         TransactionResponse registered =
             transactionCommand.registerDividendTransaction(
                 userId,
                 request,
-                idempotencyKey(symbol, exDividendDate, userId),
+                idempotencyKey(symbol, exDividendDate, userId, portfolioId),
                 DividendOrigin.ACCRUED);
         if (registered != null && registered.transactionId() != null) {
           rateStamps.stampDividend(
@@ -167,7 +178,9 @@ public class DividendAccrualService implements DividendAccrualUseCase {
     return eventDate.atStartOfDay(ZoneId.of(zoneId)).toOffsetDateTime();
   }
 
-  private String idempotencyKey(String symbol, LocalDate exDividendDate, UUID userId) {
-    return "accrual:dividend:" + symbol + ":" + exDividendDate + ":" + userId;
+  private String idempotencyKey(
+      String symbol, LocalDate exDividendDate, UUID userId, UUID portfolioId) {
+    String portfolioPart = portfolioId == null ? "default" : portfolioId.toString();
+    return "accrual:dividend:" + symbol + ":" + exDividendDate + ":" + userId + ":" + portfolioPart;
   }
 }

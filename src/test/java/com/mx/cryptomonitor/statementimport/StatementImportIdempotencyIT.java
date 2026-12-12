@@ -22,7 +22,7 @@ class StatementImportIdempotencyIT extends UserModuleIntegrationTest {
 
   @Test
   void reuploadingTheSameGbmStatementDoesNotDuplicateTransactions() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     MockMultipartFile statement =
         new MockMultipartFile(
             "file",
@@ -45,7 +45,7 @@ class StatementImportIdempotencyIT extends UserModuleIntegrationTest {
 
   @Test
   void reuploadingTheSameDriveWealthConfirmationDoesNotDuplicateTransactions() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     MockMultipartFile confirmation =
         new MockMultipartFile(
             "files",
@@ -72,7 +72,7 @@ class StatementImportIdempotencyIT extends UserModuleIntegrationTest {
 
   @Test
   void deletingADriveWealthTransactionAndReuploadingRecoversIt() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     MockMultipartFile confirmation =
         new MockMultipartFile(
             "files",
@@ -103,7 +103,7 @@ class StatementImportIdempotencyIT extends UserModuleIntegrationTest {
 
   @Test
   void deletingOneTransactionFromAGbmStatementAndReuploadingRecoversOnlyThatOne() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
     MockMultipartFile statement =
         new MockMultipartFile(
             "file",

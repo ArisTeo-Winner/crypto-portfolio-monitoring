@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
+import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioLookupPort;
 import com.mx.cryptomonitor.statementimport.application.dto.response.StatementImportJobResponse;
 import com.mx.cryptomonitor.statementimport.application.dto.response.StatementImportResult;
 import com.mx.cryptomonitor.statementimport.application.port.in.EnqueueStatementImportUseCase;
@@ -21,7 +22,6 @@ import com.mx.cryptomonitor.statementimport.domain.model.StatementImportJobType;
 import com.mx.cryptomonitor.statementimport.domain.model.UploadedDocument;
 import com.mx.cryptomonitor.statementimport.domain.repository.StatementImportJobRepository;
 
-import lombok.RequiredArgsConstructor;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,7 +31,6 @@ import tools.jackson.databind.ObjectMapper;
  * GbmStatementImportService/DriveWealthImportService, invocados desde StatementImportJobWorker.
  */
 @Service
-@RequiredArgsConstructor
 public class StatementImportJobService
     implements EnqueueStatementImportUseCase,
         StatementImportJobQueryUseCase,
@@ -39,18 +38,68 @@ public class StatementImportJobService
 
   private final StatementImportJobRepository jobRepository;
   private final ObjectMapper objectMapper;
+  private final PortfolioLookupPort portfolioLookupPort;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public StatementImportJobService(
+      StatementImportJobRepository jobRepository,
+      ObjectMapper objectMapper,
+      org.springframework.beans.factory.ObjectProvider<PortfolioLookupPort> portfolioLookupPort) {
+    this(
+        jobRepository,
+        objectMapper,
+        portfolioLookupPort == null ? null : portfolioLookupPort.getIfAvailable());
+  }
+
+  public StatementImportJobService(
+      StatementImportJobRepository jobRepository, ObjectMapper objectMapper) {
+    this(jobRepository, objectMapper, (PortfolioLookupPort) null);
+  }
+
+  private StatementImportJobService(
+      StatementImportJobRepository jobRepository,
+      ObjectMapper objectMapper,
+      PortfolioLookupPort portfolioLookupPort) {
+    this.jobRepository = jobRepository;
+    this.objectMapper = objectMapper;
+    this.portfolioLookupPort = portfolioLookupPort;
+  }
 
   @Override
   public StatementImportJobResponse enqueueGbmStatement(UUID userId, UploadedDocument document) {
-    StatementImportJob job = enqueue(userId, StatementImportJobType.GBM_STATEMENT, document);
+    return enqueueGbmStatement(userId, document, null);
+  }
+
+  @Override
+  public StatementImportJobResponse enqueueGbmStatement(
+      UUID userId, UploadedDocument document, UUID portfolioId) {
+    UUID resolved =
+        portfolioLookupPort != null
+            ? portfolioLookupPort.resolveTargetPortfolioId(userId, portfolioId, false)
+            : portfolioId;
+    StatementImportJob job =
+        enqueue(userId, resolved, StatementImportJobType.GBM_STATEMENT, document);
     return toResponse(job);
   }
 
   @Override
   public List<StatementImportJobResponse> enqueueDriveWealthConfirmations(
       UUID userId, List<UploadedDocument> documents) {
+    return enqueueDriveWealthConfirmations(userId, documents, null);
+  }
+
+  @Override
+  public List<StatementImportJobResponse> enqueueDriveWealthConfirmations(
+      UUID userId, List<UploadedDocument> documents, UUID portfolioId) {
+    UUID resolved =
+        portfolioLookupPort != null
+            ? portfolioLookupPort.resolveTargetPortfolioId(userId, portfolioId, false)
+            : portfolioId;
     return documents.stream()
-        .map(document -> enqueue(userId, StatementImportJobType.DRIVEWEALTH_CONFIRMATION, document))
+        .map(
+            document ->
+                enqueue(
+                    userId, resolved, StatementImportJobType.DRIVEWEALTH_CONFIRMATION, document))
         .map(this::toResponse)
         .toList();
   }
@@ -58,8 +107,18 @@ public class StatementImportJobService
   @Override
   public List<StatementImportJobResponse> enqueueAutoDetected(
       UUID userId, List<UploadedDocument> documents) {
+    return enqueueAutoDetected(userId, documents, null);
+  }
+
+  @Override
+  public List<StatementImportJobResponse> enqueueAutoDetected(
+      UUID userId, List<UploadedDocument> documents, UUID portfolioId) {
+    UUID resolved =
+        portfolioLookupPort != null
+            ? portfolioLookupPort.resolveTargetPortfolioId(userId, portfolioId, false)
+            : portfolioId;
     return documents.stream()
-        .map(document -> enqueue(userId, StatementImportJobType.AUTO_DETECT, document))
+        .map(document -> enqueue(userId, resolved, StatementImportJobType.AUTO_DETECT, document))
         .map(this::toResponse)
         .toList();
   }
@@ -103,10 +162,11 @@ public class StatementImportJobService
   }
 
   private StatementImportJob enqueue(
-      UUID userId, StatementImportJobType jobType, UploadedDocument document) {
+      UUID userId, UUID portfolioId, StatementImportJobType jobType, UploadedDocument document) {
     StatementImportJob job =
         StatementImportJob.builder()
             .userId(userId)
+            .portfolioId(portfolioId)
             .jobType(jobType)
             .status(StatementImportJobStatus.QUEUED)
             .fileName(document.fileName())
@@ -126,7 +186,8 @@ public class StatementImportJobService
         job.getErrorMessage(),
         job.getAttemptCount(),
         job.getCreatedAt(),
-        job.getCompletedAt());
+        job.getCompletedAt(),
+        job.getPortfolioId());
   }
 
   private StatementImportResult deserializeResult(String resultJson) {

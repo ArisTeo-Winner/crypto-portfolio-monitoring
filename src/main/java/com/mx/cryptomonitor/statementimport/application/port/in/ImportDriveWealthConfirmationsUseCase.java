@@ -9,4 +9,9 @@ import com.mx.cryptomonitor.statementimport.domain.model.UploadedDocument;
 public interface ImportDriveWealthConfirmationsUseCase {
 
   List<StatementImportResult> importConfirmations(UUID userId, List<UploadedDocument> documents);
+
+  default List<StatementImportResult> importConfirmations(
+      UUID userId, List<UploadedDocument> documents, UUID portfolioId) {
+    return importConfirmations(userId, documents);
+  }
 }

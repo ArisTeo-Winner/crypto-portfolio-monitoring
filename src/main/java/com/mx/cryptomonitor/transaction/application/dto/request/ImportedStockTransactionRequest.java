@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * Alta de una operacion de acciones importada desde un broker, con el desglose crudo de friccion
@@ -34,7 +35,54 @@ public record ImportedStockTransactionRequest(
     LocalDate settlementDate,
     // ADR-0047 F0: tasa de comisión impresa en el comprobante, como fracción (0.0020 = 0.20 %);
     // null = la configurada.
-    BigDecimal commissionRate) {
+    BigDecimal commissionRate,
+    UUID portfolioId) {
+
+  /** Compat: sin portfolioId (transición B4 / tests). */
+  public ImportedStockTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      boolean buy,
+      BigDecimal quantity,
+      BigDecimal pricePerUnit,
+      OffsetDateTime transactionDate,
+      LocalDateTime localExecutionTime,
+      String executionZoneId,
+      String notes,
+      String exchange,
+      String broker,
+      String currency,
+      BigDecimal principalAmount,
+      BigDecimal commission,
+      BigDecimal transactionFee,
+      BigDecimal otherFees,
+      BigDecimal netAmount,
+      ImportedBrokerKind brokerKind,
+      LocalDate settlementDate,
+      BigDecimal commissionRate) {
+    this(
+        assetSymbol,
+        assetName,
+        buy,
+        quantity,
+        pricePerUnit,
+        transactionDate,
+        localExecutionTime,
+        executionZoneId,
+        notes,
+        exchange,
+        broker,
+        currency,
+        principalAmount,
+        commission,
+        transactionFee,
+        otherFees,
+        netAmount,
+        brokerKind,
+        settlementDate,
+        commissionRate,
+        null);
+  }
 
   /** Compat: sin tasa impresa. */
   public ImportedStockTransactionRequest(

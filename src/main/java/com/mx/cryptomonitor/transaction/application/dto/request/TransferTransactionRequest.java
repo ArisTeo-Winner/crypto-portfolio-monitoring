@@ -2,6 +2,7 @@ package com.mx.cryptomonitor.transaction.application.dto.request;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -23,4 +24,17 @@ public record TransferTransactionRequest(
         BigDecimal quantity,
     @PositiveOrZero(message = "La comision no puede ser negativa") BigDecimal fee,
     @NotNull(message = "La fecha de transaccion no puede ser nula") OffsetDateTime transactionDate,
-    @Size(max = 255, message = "Las notas no pueden exceder 255 caracteres") String notes) {}
+    @Size(max = 255, message = "Las notas no pueden exceder 255 caracteres") String notes,
+    UUID portfolioId) {
+
+  public TransferTransactionRequest(
+      String assetSymbol,
+      String assetType,
+      String transferType,
+      BigDecimal quantity,
+      BigDecimal fee,
+      OffsetDateTime transactionDate,
+      String notes) {
+    this(assetSymbol, assetType, transferType, quantity, fee, transactionDate, notes, null);
+  }
+}

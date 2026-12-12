@@ -1,8 +1,10 @@
 package com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -15,12 +17,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioEntryResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioHoldingsPerformanceResponse;
+import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioScopeView;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioSummaryResponse;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioEntryPort;
 import com.mx.cryptomonitor.portfolio.application.port.in.PortfolioQueryPort;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioEntryPresentationService;
 import com.mx.cryptomonitor.portfolio.application.service.PortfolioPerformancePresentationService;
+import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioEntryNotFoundException;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 import com.mx.cryptomonitor.user.application.port.in.CurrentUserPort;
 
@@ -37,10 +43,13 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PortfolioController {
 
+  private static final String SCOPE_HEADER = "X-Portfolio-Scope";
+
   private final PortfolioQueryPort portfolioQueryPort;
   private final PortfolioEntryPort portfolioEntryPort;
   private final PortfolioEntryPresentationService portfolioEntryPresentationService;
   private final PortfolioPerformancePresentationService portfolioPerformancePresentationService;
+  private final PortfolioScopeResolver scopeResolver;
   private final CurrentUserPort currentUserPort;
 
   @Operation(
@@ -62,13 +71,24 @@ public class PortfolioController {
       })
   @GetMapping
   @PreAuthorize("hasRole('USER')")
-  public List<PortfolioEntryResponse> getCurrentUserPortfolio(Authentication authentication) {
+  public ResponseEntity<List<PortfolioEntryResponse>> getCurrentUserPortfolio(
+      @RequestParam(required = false) String portfolioId, Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
-    return portfolioEntryPresentationService.present(
-        portfolioQueryPort.getPortfolioEntriesByUser(userId), displayCurrency);
+    List<UUID> portfolioIds = scopeResolver.includedPortfolioIds(userId, scope);
+    List<PortfolioEntry> entries =
+        portfolioQueryPort.getPortfolioEntriesByPortfolios(userId, portfolioIds);
+    List<PortfolioEntryResponse> body =
+        scope.isOverview()
+            ? portfolioEntryPresentationService.presentOverview(entries, displayCurrency)
+            : portfolioEntryPresentationService.present(entries, displayCurrency);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(body);
   }
 
   @Operation(
@@ -85,26 +105,33 @@ public class PortfolioController {
               schema = @Schema(implementation = PortfolioSummaryResponse.class)))
   @GetMapping("/summary")
   @PreAuthorize("hasRole('USER')")
-  public PortfolioSummaryResponse getCurrentUserPortfolioSummary(Authentication authentication) {
+  public ResponseEntity<PortfolioSummaryResponse> getCurrentUserPortfolioSummary(
+      @RequestParam(required = false) String portfolioId, Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
     PortfolioHoldingsPerformanceResponse perf =
         portfolioPerformancePresentationService.presentComputedIn(
-            base ->
-                portfolioQueryPort.getHoldingsPerformanceByPortfolioId(userId, "ALL", "ALL", base),
+            base -> portfolioQueryPort.getHoldingsPerformanceByScope(userId, scope, "ALL", base),
             displayCurrency);
-    return new PortfolioSummaryResponse(
-        perf.costBasis(),
-        perf.allTimeProfit(),
-        perf.allTimeProfitPercent(),
-        perf.dividendIncome(),
-        perf.totalReturn(),
-        perf.totalReturnPercent(),
-        perf.realizedPnl(),
-        perf.unrealizedPnl(),
-        perf.presentation());
+    PortfolioSummaryResponse body =
+        new PortfolioSummaryResponse(
+            perf.costBasis(),
+            perf.allTimeProfit(),
+            perf.allTimeProfitPercent(),
+            perf.dividendIncome(),
+            perf.totalReturn(),
+            perf.totalReturnPercent(),
+            perf.realizedPnl() != null ? perf.realizedPnl() : BigDecimal.ZERO,
+            perf.unrealizedPnl() != null ? perf.unrealizedPnl() : BigDecimal.ZERO,
+            perf.presentation(),
+            PortfolioScopeView.from(scope));
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(body);
   }
 
   @Operation(
@@ -128,21 +155,56 @@ public class PortfolioController {
       })
   @GetMapping("/{assetSymbol}")
   @PreAuthorize("hasRole('USER')")
-  public PortfolioEntryResponse getCurrentUserPortfolioEntry(
+  public ResponseEntity<PortfolioEntryResponse> getCurrentUserPortfolioEntry(
       @PathVariable String assetSymbol,
       @RequestParam(required = false) String currency,
+      @RequestParam(required = false) String portfolioId,
       Authentication authentication) {
     UUID userId = currentUserPort.resolveUserId(authentication);
+    PortfolioScope scope = scopeResolver.resolve(userId, portfolioId);
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
-    return portfolioQueryPort
-        .getPortfolioEntryByUserAndSymbol(userId, assetSymbol.toUpperCase(), currency)
-        .map(entry -> portfolioEntryPresentationService.present(entry, displayCurrency))
-        .orElseThrow(
-            () ->
-                new PortfolioEntryNotFoundException(
-                    "No portfolio entry found for asset: " + assetSymbol.toUpperCase()));
+    String symbol = assetSymbol.toUpperCase();
+    PortfolioEntryResponse response;
+    if (scope.isOverview()) {
+      List<UUID> portfolioIds = scopeResolver.includedPortfolioIds(userId, scope);
+      List<PortfolioEntry> matching =
+          portfolioQueryPort.getPortfolioEntriesByPortfoliosAndSymbol(userId, portfolioIds, symbol);
+      if (currency != null && !currency.isBlank()) {
+        matching =
+            matching.stream()
+                .filter(e -> currency.equalsIgnoreCase(e.getPositionCurrency()))
+                .toList();
+      }
+      if (matching.isEmpty()) {
+        throw new PortfolioEntryNotFoundException("No portfolio entry found for asset: " + symbol);
+      }
+      response =
+          portfolioEntryPresentationService.presentOverview(matching, displayCurrency).getFirst();
+    } else {
+      List<PortfolioEntry> matching =
+          portfolioQueryPort.getPortfolioEntriesByPortfoliosAndSymbol(
+              userId, List.of(scope.portfolioIdOrNull()), symbol);
+      PortfolioEntry entry =
+          (currency != null && !currency.isBlank()
+                  ? matching.stream()
+                      .filter(e -> currency.equalsIgnoreCase(e.getPositionCurrency()))
+                      .findFirst()
+                  : matching.stream()
+                      .filter(e -> "USD".equalsIgnoreCase(e.getPositionCurrency()))
+                      .findFirst()
+                      .or(() -> matching.stream().findFirst()))
+              .orElseThrow(
+                  () ->
+                      new PortfolioEntryNotFoundException(
+                          "No portfolio entry found for asset: " + symbol));
+      response = portfolioEntryPresentationService.present(entry, displayCurrency);
+    }
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .header(SCOPE_HEADER, scope.headerValue())
+        .body(response);
   }
 
   @Operation(
@@ -163,7 +225,7 @@ public class PortfolioController {
       })
   @GetMapping("/{portfolioId}/holdings-performance")
   @PreAuthorize("hasRole('USER')")
-  public PortfolioHoldingsPerformanceResponse getCurrentUserHoldingsPerformance(
+  public ResponseEntity<PortfolioHoldingsPerformanceResponse> getCurrentUserHoldingsPerformance(
       @PathVariable String portfolioId,
       @RequestParam(defaultValue = "ALL") String period,
       Authentication authentication) {
@@ -171,11 +233,27 @@ public class PortfolioController {
     PresentationCurrency displayCurrency =
         PresentationCurrency.fromCodeOrDefault(
             currentUserPort.resolvePreferredCurrency(authentication));
-    return portfolioPerformancePresentationService.presentComputedIn(
-        base ->
-            portfolioQueryPort.getHoldingsPerformanceByPortfolioId(
-                userId, portfolioId, period, base),
-        displayCurrency);
+    boolean legacyScope =
+        portfolioQueryPort.isLegacyAssetTypeScope(portfolioId)
+            || portfolioQueryPort.isLegacyOverviewAlias(portfolioId);
+    String headerScope =
+        legacyScope
+            ? PortfolioScope.OVERVIEW_LITERAL
+            : scopeResolver.resolve(userId, portfolioId).headerValue();
+    PortfolioHoldingsPerformanceResponse body =
+        portfolioPerformancePresentationService.presentComputedIn(
+            base ->
+                portfolioQueryPort.getHoldingsPerformanceByPortfolioId(
+                    userId, portfolioId, period, base),
+            displayCurrency);
+    var response =
+        ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore().cachePrivate())
+            .header(SCOPE_HEADER, headerScope);
+    if (legacyScope) {
+      response.header("Deprecation", "true");
+    }
+    return response.body(body);
   }
 
   @Operation(

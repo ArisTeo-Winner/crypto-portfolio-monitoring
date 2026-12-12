@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import com.mx.cryptomonitor.portfolio.application.dto.response.DailySummaryResponse;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 
 /** Resumen del día del portafolio (ADR-0046). */
@@ -15,4 +16,9 @@ public interface GetDailySummaryUseCase {
    */
   DailySummaryResponse getDailySummary(
       UUID userId, LocalDate date, PresentationCurrency displayCurrency);
+
+  default DailySummaryResponse getDailySummary(
+      UUID userId, PortfolioScope scope, LocalDate date, PresentationCurrency displayCurrency) {
+    return getDailySummary(userId, date, displayCurrency);
+  }
 }

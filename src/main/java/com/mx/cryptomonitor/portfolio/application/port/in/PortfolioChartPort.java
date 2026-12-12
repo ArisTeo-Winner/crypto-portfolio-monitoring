@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioChartPointResponse;
 import com.mx.cryptomonitor.portfolio.application.dto.response.PortfolioMarkerResponse;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 
 public interface PortfolioChartPort {
 
@@ -23,6 +24,14 @@ public interface PortfolioChartPort {
    */
   List<PortfolioChartPointResponse> getRealizedPnl(
       UUID userId, String range, RealizedGainsQueryPort.CostingMethod method);
+
+  default List<PortfolioChartPointResponse> getRealizedPnl(
+      UUID userId,
+      PortfolioScope scope,
+      String range,
+      RealizedGainsQueryPort.CostingMethod method) {
+    return getRealizedPnl(userId, range, method);
+  }
 
   void recordEquitySnapshot(UUID userId);
 

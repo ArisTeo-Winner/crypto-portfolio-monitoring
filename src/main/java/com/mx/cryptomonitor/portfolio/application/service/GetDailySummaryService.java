@@ -50,6 +50,7 @@ import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioInvalidRequestEx
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
+import com.mx.cryptomonitor.portfolio.domain.model.PortfolioScope;
 import com.mx.cryptomonitor.portfolio.domain.model.PresentationCurrency;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
@@ -97,6 +98,7 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
   private final AssetCatalogQueryPort assetCatalog;
   private final PortfolioEntryRepository portfolioEntryRepository;
   private final Clock clock;
+  private final PortfolioScopeResolver scopeResolver;
   private final DailySummaryCalculator calculator = new DailySummaryCalculator();
   private final FixedIncomeSeriesBuilder fixedIncome = new FixedIncomeSeriesBuilder();
 
@@ -113,7 +115,8 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
       MoneyPresentationConverter presentationConverter,
       AssetCatalogQueryPort assetCatalog,
       PortfolioEntryRepository portfolioEntryRepository,
-      Clock clock) {
+      Clock clock,
+      ObjectProvider<PortfolioScopeResolver> scopeResolver) {
     this(
         transactionHistoryPort,
         dailyPriceStore.getIfAvailable(),
@@ -126,7 +129,8 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
         presentationConverter,
         assetCatalog,
         portfolioEntryRepository,
-        clock);
+        clock,
+        scopeResolver == null ? null : scopeResolver.getIfAvailable());
   }
 
   /**
@@ -145,6 +149,36 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
       AssetCatalogQueryPort assetCatalog,
       PortfolioEntryRepository portfolioEntryRepository,
       Clock clock) {
+    this(
+        transactionHistoryPort,
+        dailyPriceStore,
+        sessions,
+        marketPriceHistoryPort,
+        livePrices,
+        stockSplitPort,
+        fxRateHistoryPort,
+        currencyConverter,
+        presentationConverter,
+        assetCatalog,
+        portfolioEntryRepository,
+        clock,
+        null);
+  }
+
+  private GetDailySummaryService(
+      TransactionHistoryPort transactionHistoryPort,
+      DailyPriceHistoryStore dailyPriceStore,
+      TradingSessionQueryPort sessions,
+      MarketPriceHistoryPort marketPriceHistoryPort,
+      CurrentAssetPriceResolver livePrices,
+      StockSplitPort stockSplitPort,
+      FxRateHistoryPort fxRateHistoryPort,
+      CurrencyConverter currencyConverter,
+      MoneyPresentationConverter presentationConverter,
+      AssetCatalogQueryPort assetCatalog,
+      PortfolioEntryRepository portfolioEntryRepository,
+      Clock clock,
+      PortfolioScopeResolver scopeResolver) {
     this.transactionHistoryPort = transactionHistoryPort;
     this.dailyPriceStore = dailyPriceStore;
     this.sessions = sessions;
@@ -157,11 +191,18 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
     this.assetCatalog = assetCatalog;
     this.portfolioEntryRepository = portfolioEntryRepository;
     this.clock = clock;
+    this.scopeResolver = scopeResolver;
   }
 
   @Override
   public DailySummaryResponse getDailySummary(
       UUID userId, LocalDate date, PresentationCurrency displayCurrency) {
+    return getDailySummary(userId, PortfolioScope.overview(), date, displayCurrency);
+  }
+
+  @Override
+  public DailySummaryResponse getDailySummary(
+      UUID userId, PortfolioScope scope, LocalDate date, PresentationCurrency displayCurrency) {
     PresentationContext ctx = presentationConverter.resolve(displayCurrency);
     String base = ctx.currency().name();
     LocalDate todayUtc = LocalDate.now(clock.withZone(ZoneOffset.UTC));
@@ -176,8 +217,12 @@ public class GetDailySummaryService implements GetDailySummaryUseCase {
     Fx fx = new Fx(base, now, anchor);
 
     Map<AssetKey, List<PortfolioTransactionSnapshot>> byAsset = new LinkedHashMap<>();
-    for (PortfolioTransactionSnapshot snapshot :
-        transactionHistoryPort.getTransactionsByUser(userId)) {
+    List<PortfolioTransactionSnapshot> snapshots =
+        scopeResolver != null
+            ? transactionHistoryPort.getTransactionsByUserAndPortfolios(
+                userId, scopeResolver.includedPortfolioIds(userId, scope))
+            : transactionHistoryPort.getTransactionsByUser(userId);
+    for (PortfolioTransactionSnapshot snapshot : snapshots) {
       Optional<AssetType> type = AssetType.fromSafe(snapshot.assetType());
       if (type.isEmpty() || snapshot.assetSymbol() == null || snapshot.transactionDate() == null) {
         continue;

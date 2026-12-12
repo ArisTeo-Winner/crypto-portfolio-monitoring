@@ -24,8 +24,8 @@ class TransactionUserIsolationIT extends UserModuleIntegrationTest {
 
   @Test
   void userBCannotSeeUserATransactions() throws Exception {
-    Tokens userA = registerAndLogin();
-    Tokens userB = registerAndLogin();
+    Tokens userA = registerLoginAndCreatePortfolio();
+    Tokens userB = registerLoginAndCreatePortfolio();
 
     // User A crea una transacción
     mockMvc
@@ -64,8 +64,8 @@ class TransactionUserIsolationIT extends UserModuleIntegrationTest {
 
   @Test
   void userBSeesOnlyOwnTransactionsWhenBothHaveRecords() throws Exception {
-    Tokens userA = registerAndLogin();
-    Tokens userB = registerAndLogin();
+    Tokens userA = registerLoginAndCreatePortfolio();
+    Tokens userB = registerLoginAndCreatePortfolio();
 
     // User A crea una transacción en AAPL
     mockMvc
@@ -131,8 +131,8 @@ class TransactionUserIsolationIT extends UserModuleIntegrationTest {
 
   @Test
   void sameIdempotencyKeyForDifferentUsersCreatesSeparateTransactions() throws Exception {
-    Tokens userA = registerAndLogin();
-    Tokens userB = registerAndLogin();
+    Tokens userA = registerLoginAndCreatePortfolio();
+    Tokens userB = registerLoginAndCreatePortfolio();
 
     String sharedKey = "shared-idempotency-key-" + UUID.randomUUID();
 

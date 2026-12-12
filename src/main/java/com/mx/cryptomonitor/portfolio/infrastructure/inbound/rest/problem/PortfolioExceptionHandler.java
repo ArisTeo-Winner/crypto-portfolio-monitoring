@@ -11,7 +11,14 @@ import com.mx.cryptomonitor.portfolio.domain.exception.InsufficientFundsExceptio
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataRateLimitException;
 import com.mx.cryptomonitor.portfolio.domain.exception.MarketDataServerException;
 import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioEntryNotFoundException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioIdempotencyConflictException;
 import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioInvalidRequestException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioLastOneException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioLimitReachedException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioNameTakenException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioNotFoundException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioRequiredException;
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioScopeInvalidException;
 import com.mx.cryptomonitor.portfolio.domain.exception.UnknownAssetSymbolException;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioAssetHistoryController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioChartController;
@@ -19,6 +26,7 @@ import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioContr
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioDailySummaryController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioMarkersController;
 import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioTotalHistoryController;
+import com.mx.cryptomonitor.portfolio.infrastructure.inbound.rest.PortfolioWorkspaceController;
 import com.mx.cryptomonitor.shared.infrastructure.problem.ApiProblemDetailsFactory;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,7 +38,8 @@ import jakarta.servlet.http.HttpServletRequest;
       PortfolioAssetHistoryController.class,
       PortfolioMarkersController.class,
       PortfolioTotalHistoryController.class,
-      PortfolioDailySummaryController.class
+      PortfolioDailySummaryController.class,
+      PortfolioWorkspaceController.class
     })
 public class PortfolioExceptionHandler {
 
@@ -99,13 +108,16 @@ public class PortfolioExceptionHandler {
       InsufficientFundsException ex, HttpServletRequest request) {
     ProblemDetail problem =
         ApiProblemDetailsFactory.create(
-            HttpStatus.CONFLICT,
-            "portfolio-insufficient-holdings",
-            "Insufficient Holdings",
+            HttpStatus.valueOf(422),
+            "insufficient-position",
+            "Insufficient Position",
             ex.getMessage(),
             request,
-            "PORTFOLIO_INSUFFICIENT_HOLDINGS",
+            "INSUFFICIENT_POSITION",
             null);
+    if (ex.getAvailable() != null) {
+      problem.setProperty("extensions", java.util.Map.of("available", ex.getAvailable()));
+    }
     return ApiProblemDetailsFactory.toProblemResponse(problem);
   }
 
@@ -150,6 +162,73 @@ public class PortfolioExceptionHandler {
             ex.getMessage(),
             request,
             "PORTFOLIO_MARKET_DATA_UNAVAILABLE",
+            null);
+    return ApiProblemDetailsFactory.toProblemResponse(problem);
+  }
+
+  @ExceptionHandler(PortfolioNotFoundException.class)
+  public ResponseEntity<ProblemDetail> handlePortfolioNotFound(
+      PortfolioNotFoundException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.NOT_FOUND, "Portfolio Not Found", ex, request, "PORTFOLIO_NOT_FOUND");
+  }
+
+  @ExceptionHandler(PortfolioNameTakenException.class)
+  public ResponseEntity<ProblemDetail> handleNameTaken(
+      PortfolioNameTakenException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.CONFLICT, "Portfolio Name Taken", ex, request, "PORTFOLIO_NAME_TAKEN");
+  }
+
+  @ExceptionHandler(PortfolioLimitReachedException.class)
+  public ResponseEntity<ProblemDetail> handleLimit(
+      PortfolioLimitReachedException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.CONFLICT, "Portfolio Limit Reached", ex, request, "PORTFOLIO_LIMIT_REACHED");
+  }
+
+  @ExceptionHandler(PortfolioLastOneException.class)
+  public ResponseEntity<ProblemDetail> handleLastOne(
+      PortfolioLastOneException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.CONFLICT, "Last Portfolio", ex, request, "PORTFOLIO_LAST_ONE");
+  }
+
+  @ExceptionHandler(PortfolioScopeInvalidException.class)
+  public ResponseEntity<ProblemDetail> handleScopeInvalid(
+      PortfolioScopeInvalidException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.BAD_REQUEST, "Invalid Portfolio Scope", ex, request, "PORTFOLIO_SCOPE_INVALID");
+  }
+
+  @ExceptionHandler(PortfolioRequiredException.class)
+  public ResponseEntity<ProblemDetail> handleRequired(
+      PortfolioRequiredException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.BAD_REQUEST, "Portfolio Required", ex, request, "PORTFOLIO_REQUIRED");
+  }
+
+  @ExceptionHandler(PortfolioIdempotencyConflictException.class)
+  public ResponseEntity<ProblemDetail> handleIdempotencyConflict(
+      PortfolioIdempotencyConflictException ex, HttpServletRequest request) {
+    return workspaceProblem(
+        HttpStatus.CONFLICT, "Idempotency Conflict", ex, request, "IDEMPOTENCY_CONFLICT");
+  }
+
+  private static ResponseEntity<ProblemDetail> workspaceProblem(
+      HttpStatus status,
+      String title,
+      RuntimeException ex,
+      HttpServletRequest request,
+      String errorCode) {
+    ProblemDetail problem =
+        ApiProblemDetailsFactory.create(
+            status,
+            errorCode.toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
+            title,
+            ex.getMessage(),
+            request,
+            errorCode,
             null);
     return ApiProblemDetailsFactory.toProblemResponse(problem);
   }

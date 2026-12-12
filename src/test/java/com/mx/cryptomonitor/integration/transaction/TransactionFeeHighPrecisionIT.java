@@ -64,7 +64,7 @@ class TransactionFeeHighPrecisionIT extends UserModuleIntegrationTest {
       "BUY — fee=0.12345678 se serializa, persiste y devuelve sin truncamiento en la respuesta"
           + " de creación")
   void compraBtc_feeOchoDecimales_persisteIntactoEnRespuestaCreacion() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     BuyTransactionRequest request =
         new BuyTransactionRequest(
@@ -109,7 +109,7 @@ class TransactionFeeHighPrecisionIT extends UserModuleIntegrationTest {
   @DisplayName(
       "BUY — modal de detalle: netAmount = grossAmount + fee con precisión completa de 8 decimales")
   void compraBtc_feeOchoDecimales_modalMuestraNetAmountSumaExacta() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // quantity=2.5, pricePerUnit=45000 → grossAmount=112500
     // netAmount(BUY) = 112500 + 0.12345678 = 112500.12345678
@@ -173,7 +173,7 @@ class TransactionFeeHighPrecisionIT extends UserModuleIntegrationTest {
       "SELL — modal de detalle: netAmount = grossAmount − fee con cancelación decimal exacta"
           + " (caso sensible a double)")
   void ventaEth_feeOchoDecimales_modalMuestraNetAmountRestaExacta() throws Exception {
-    Tokens tokens = registerAndLogin();
+    Tokens tokens = registerLoginAndCreatePortfolio();
 
     // Primero se necesita una posición existente de ETH para poder vender.
     // Se compra 5 ETH a un precio arbitrario; lo importante es tener saldo suficiente.

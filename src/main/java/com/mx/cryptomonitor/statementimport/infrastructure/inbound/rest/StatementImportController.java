@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.mx.cryptomonitor.portfolio.domain.exception.PortfolioScopeInvalidException;
 import com.mx.cryptomonitor.statementimport.application.dto.response.StatementImportJobResponse;
 import com.mx.cryptomonitor.statementimport.application.port.in.EnqueueStatementImportUseCase;
 import com.mx.cryptomonitor.statementimport.application.port.in.RetryStatementImportJobUseCase;
@@ -50,13 +51,15 @@ public class StatementImportController {
   @PreAuthorize("hasRole('USER')")
   public ResponseEntity<StatementImportJobResponse> uploadStatement(
       @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "portfolioId", required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     statementImportRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
+    UUID targetPortfolioId = parseOptionalPortfolioId(portfolioId);
     UploadedDocument document = toUploadedDocument(file);
     StatementImportJobResponse job =
-        enqueueStatementImportUseCase.enqueueGbmStatement(userId, document);
+        enqueueStatementImportUseCase.enqueueGbmStatement(userId, document, targetPortfolioId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(job);
   }
 
@@ -70,13 +73,16 @@ public class StatementImportController {
   @PreAuthorize("hasRole('USER')")
   public ResponseEntity<List<StatementImportJobResponse>> uploadDriveWealthConfirmations(
       @RequestParam("files") List<MultipartFile> files,
+      @RequestParam(value = "portfolioId", required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     statementImportRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
+    UUID targetPortfolioId = parseOptionalPortfolioId(portfolioId);
     List<UploadedDocument> documents = files.stream().map(this::toUploadedDocument).toList();
     List<StatementImportJobResponse> jobs =
-        enqueueStatementImportUseCase.enqueueDriveWealthConfirmations(userId, documents);
+        enqueueStatementImportUseCase.enqueueDriveWealthConfirmations(
+            userId, documents, targetPortfolioId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(jobs);
   }
 
@@ -91,13 +97,15 @@ public class StatementImportController {
   @PreAuthorize("hasRole('USER')")
   public ResponseEntity<List<StatementImportJobResponse>> uploadAutoDetected(
       @RequestParam("files") List<MultipartFile> files,
+      @RequestParam(value = "portfolioId", required = false) String portfolioId,
       Authentication authentication,
       HttpServletRequest request) {
     statementImportRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
+    UUID targetPortfolioId = parseOptionalPortfolioId(portfolioId);
     List<UploadedDocument> documents = files.stream().map(this::toUploadedDocument).toList();
     List<StatementImportJobResponse> jobs =
-        enqueueStatementImportUseCase.enqueueAutoDetected(userId, documents);
+        enqueueStatementImportUseCase.enqueueAutoDetected(userId, documents, targetPortfolioId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(jobs);
   }
 
@@ -138,6 +146,17 @@ public class StatementImportController {
     statementImportRateLimiter.validate(request);
     UUID userId = currentUserPort.resolveUserId(authentication);
     return ResponseEntity.accepted().body(retryStatementImportJobUseCase.retry(userId, jobId));
+  }
+
+  private UUID parseOptionalPortfolioId(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(raw.trim());
+    } catch (IllegalArgumentException ex) {
+      throw new PortfolioScopeInvalidException("El portfolioId destino debe ser un UUID válido");
+    }
   }
 
   private UploadedDocument toUploadedDocument(MultipartFile file) {

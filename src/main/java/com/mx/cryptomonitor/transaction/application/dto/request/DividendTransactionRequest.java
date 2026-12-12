@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.OptBoolean;
@@ -29,7 +30,42 @@ public record DividendTransactionRequest(
     // con "Z" u offset seria un instante y se rechaza.
     @JsonFormat(lenient = OptBoolean.FALSE) LocalDateTime localExecutionTime,
     // ADR-0045 F3: neto recibido del comprobante (despues de retencion), opcional.
-    @Positive BigDecimal settledAmount) {
+    @Positive BigDecimal settledAmount,
+    UUID portfolioId) {
+
+  /** Compat: sin portfolioId (transición B4 / tests). */
+  public DividendTransactionRequest(
+      String assetSymbol,
+      String assetName,
+      String assetType,
+      BigDecimal amount,
+      OffsetDateTime transactionDate,
+      LocalDate exDividendDate,
+      String dividendType,
+      BigDecimal taxWithheld,
+      String broker,
+      String currency,
+      String exchange,
+      BigDecimal amountPerShare,
+      LocalDateTime localExecutionTime,
+      BigDecimal settledAmount) {
+    this(
+        assetSymbol,
+        assetName,
+        assetType,
+        amount,
+        transactionDate,
+        exDividendDate,
+        dividendType,
+        taxWithheld,
+        broker,
+        currency,
+        exchange,
+        amountPerShare,
+        localExecutionTime,
+        settledAmount,
+        null);
+  }
 
   /** Compat: sin neto del comprobante. */
   public DividendTransactionRequest(
