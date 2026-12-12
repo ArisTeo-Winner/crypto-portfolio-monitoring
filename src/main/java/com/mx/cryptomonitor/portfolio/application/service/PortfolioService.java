@@ -416,6 +416,12 @@ public class PortfolioService
   @Override
   @Transactional
   public UUID applyTransaction(UUID userId, PortfolioTransactionCommand command) {
+    if ("DIVIDEND".equalsIgnoreCase(command.transactionType())) {
+      Optional<PortfolioEntry> holding = findDividendHolding(userId, command);
+      if (holding.isPresent()) {
+        return holding.get().getPortfolioEntryId();
+      }
+    }
     PortfolioEntry portfolioEntry = getOrCreatePortfolioEntry(userId, command);
     updatePortfolioEntry(portfolioEntry, command);
     return portfolioEntryRepository.save(portfolioEntry).getPortfolioEntryId();
@@ -846,9 +852,53 @@ public class PortfolioService
     return converted;
   }
 
+  /**
+   * ADR-0053 D4: un dividendo no crea ni modifica la posición; se asocia a la del tenedor aunque
+   * llegue en otra moneda (el de un valor del SIC se declara en dólares y la posición está en
+   * pesos). Prefiere la posición con títulos y, entre ellas, la de la misma moneda. Sin ninguna
+   * posición (vendió todo entre la ex-date y el pago) se conserva el alta anterior.
+   */
+  private Optional<PortfolioEntry> findDividendHolding(
+      UUID userId, PortfolioTransactionCommand command) {
+    String currency = CurrencyConverter.normalize(command.currency());
+    List<PortfolioEntry> entries =
+        command.portfolioId() != null
+            ? portfolioEntryRepository.findByPortfolioIdAndAssetSymbol(
+                command.portfolioId(), command.assetSymbol())
+            : portfolioEntryRepository.findByUserIdAndAssetSymbol(userId, command.assetSymbol());
+    Comparator<PortfolioEntry> holdsShares =
+        Comparator.comparing(entry -> entry.getTotalQuantity().signum() > 0);
+    Comparator<PortfolioEntry> sameCurrency =
+        Comparator.comparing(
+            entry -> CurrencyConverter.same(entry.getPositionCurrency(), currency));
+    return entries.stream()
+        .filter(entry -> entry.getTotalQuantity() != null)
+        .max(
+            holdsShares
+                .thenComparing(sameCurrency)
+                .thenComparing(PortfolioEntry::getTotalQuantity));
+  }
+
   private PortfolioEntry getOrCreatePortfolioEntry(
       UUID userId, PortfolioTransactionCommand command) {
     String currency = CurrencyConverter.normalize(command.currency());
+    if (command.portfolioId() != null) {
+      return portfolioEntryRepository
+          .findByPortfolioIdAndAssetSymbolAndPositionCurrency(
+              command.portfolioId(), command.assetSymbol(), currency)
+          .orElseGet(
+              () ->
+                  PortfolioEntry.builder()
+                      .userId(userId)
+                      .portfolioId(command.portfolioId())
+                      .assetSymbol(command.assetSymbol())
+                      .assetType(command.assetType())
+                      .positionCurrency(currency)
+                      .totalQuantity(BigDecimal.ZERO)
+                      .totalInvested(BigDecimal.ZERO)
+                      .averagePricePerUnit(BigDecimal.ZERO)
+                      .build());
+    }
     return portfolioEntryRepository
         .findByUserIdAndAssetSymbolAndPositionCurrency(userId, command.assetSymbol(), currency)
         .orElseGet(
