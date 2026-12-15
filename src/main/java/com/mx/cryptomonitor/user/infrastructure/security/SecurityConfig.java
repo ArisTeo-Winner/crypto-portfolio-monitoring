@@ -112,7 +112,8 @@ public class SecurityConfig {
                   .requestMatchers(
                       "/api/v1/auth/login",
                       "/api/v1/users/register",
-                      "/api/v1/users/password/reset",
+                      "/api/v1/auth/password/forgot",
+                      "/api/v1/auth/password/reset",
                       "/api/v1/users/email/verify",
                       "/api/v1/marketdata/stock",
                       "/api/v1/marketdata/**",

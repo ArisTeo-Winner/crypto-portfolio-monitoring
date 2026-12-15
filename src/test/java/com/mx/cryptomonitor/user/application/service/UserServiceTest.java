@@ -398,13 +398,6 @@ class UserServiceTest {
   }
 
   @Test
-  void requestPasswordResetShouldAlwaysQueryRepository() {
-    userService.requestPasswordReset("test@example.com");
-
-    verify(userRepository).findByEmailIgnoreCase("test@example.com");
-  }
-
-  @Test
   void changePasswordShouldPersistNewHashWhenCurrentPasswordMatches() {
     when(userRepository.findByEmailIgnoreCase(testUser.getEmail()))
         .thenReturn(Optional.of(testUser));

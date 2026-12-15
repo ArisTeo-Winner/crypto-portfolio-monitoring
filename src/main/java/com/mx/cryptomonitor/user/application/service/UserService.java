@@ -259,12 +259,6 @@ public class UserService {
   }
 
   @Transactional
-  public void requestPasswordReset(String email) {
-    // Security: avoid account enumeration. No-op even if user doesn't exist.
-    userRepository.findByEmailIgnoreCase(email);
-  }
-
-  @Transactional
   public void changePassword(String email, String currentPassword, String newPassword) {
     User user =
         userRepository

@@ -22,7 +22,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.mx.cryptomonitor.integration.user.support.UserModuleIntegrationTest;
 import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
-import com.mx.cryptomonitor.user.application.dto.request.PasswordResetRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.domain.model.User;
@@ -1234,60 +1233,6 @@ class UserControllerCrudIT extends UserModuleIntegrationTest {
                   .contentType(json())
                   .content(toJson(new PasswordChangeRequest(STRONG_PASSWORD, "NewP@ssw0rd!2026"))))
           .andExpect(status().isUnauthorized());
-    }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // POST /password/reset
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  @Nested
-  @DisplayName("POST /password/reset")
-  class PasswordReset {
-
-    @Test
-    @DisplayName("202 — email existente devuelve 202 (no enumera cuentas)")
-    void resetPassword_existingEmail_returns202() throws Exception {
-      Tokens tokens = registerAndLogin();
-      String email = JsonPath.read(getMe(tokens), "$.email");
-
-      mockMvc
-          .perform(
-              post(BASE + "/password/reset")
-                  .contentType(json())
-                  .content(toJson(new PasswordResetRequest(email))))
-          .andExpect(status().isAccepted());
-    }
-
-    @Test
-    @DisplayName("202 — email inexistente también devuelve 202 (previene enumeración)")
-    void resetPassword_nonExistingEmail_returns202() throws Exception {
-      mockMvc
-          .perform(
-              post(BASE + "/password/reset")
-                  .contentType(json())
-                  .content(
-                      toJson(new PasswordResetRequest("noexiste_" + suffix() + "@test.local"))))
-          .andExpect(status().isAccepted());
-    }
-
-    @Test
-    @DisplayName("400 — email con formato inválido")
-    void resetPassword_invalidEmail_returns400() throws Exception {
-      mockMvc
-          .perform(
-              post(BASE + "/password/reset")
-                  .contentType(json())
-                  .content(toJson(new PasswordResetRequest("not-an-email"))))
-          .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    @DisplayName("400 — email ausente")
-    void resetPassword_missingEmail_returns400() throws Exception {
-      mockMvc
-          .perform(post(BASE + "/password/reset").contentType(json()).content("{}"))
-          .andExpect(status().isBadRequest());
     }
   }
 

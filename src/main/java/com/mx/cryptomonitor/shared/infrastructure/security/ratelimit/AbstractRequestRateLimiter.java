@@ -59,8 +59,21 @@ public abstract class AbstractRequestRateLimiter {
     if (!enabled) {
       return;
     }
+    consumeOrThrow(clientKeyResolver.resolve(request));
+  }
 
-    String clientKey = clientKeyResolver.resolve(request);
+  /**
+   * Limita por una llave del sujeto en vez de por cliente (p. ej. el hash de un correo), para que
+   * rotar de IP no evada el límite. La llave nunca debe ser un dato personal en claro.
+   */
+  public void validateKeyOrThrow(String subjectKey) {
+    if (!enabled) {
+      return;
+    }
+    consumeOrThrow(Objects.requireNonNull(subjectKey, "subjectKey"));
+  }
+
+  private void consumeOrThrow(String clientKey) {
     long retryAfterSeconds =
         blockSeconds == null
             ? store.consumeFixedWindow(namespace, clientKey, maxAttempts, windowSeconds)

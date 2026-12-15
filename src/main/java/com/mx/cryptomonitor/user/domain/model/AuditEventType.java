@@ -41,7 +41,11 @@ public enum AuditEventType {
   PORTFOLIO_UPDATED(AuditOutcome.SUCCESS, true),
   PORTFOLIO_DELETED(AuditOutcome.SUCCESS, true),
   PORTFOLIO_RESTORED(AuditOutcome.SUCCESS, true),
-  PORTFOLIO_ACTION_FAILED(AuditOutcome.FAILURE, false);
+  PORTFOLIO_ACTION_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0055: recuperación de contraseña por correo.
+  PASSWORD_RESET_REQUESTED(AuditOutcome.SUCCESS, true),
+  PASSWORD_RESET_SUCCESS(AuditOutcome.SUCCESS, true),
+  PASSWORD_RESET_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

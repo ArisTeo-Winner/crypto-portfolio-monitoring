@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
-import com.mx.cryptomonitor.user.application.dto.request.PasswordResetRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
@@ -27,7 +26,6 @@ import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeDeleteRa
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeReadRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeWriteRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.PasswordChangeRateLimiter;
-import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.PasswordResetRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.UserRegistrationRateLimiter;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -46,7 +44,6 @@ public class UserController {
 
   private final UserService userService;
   private final UserRegistrationRateLimiter userRegistrationRateLimiter;
-  private final PasswordResetRateLimiter passwordResetRateLimiter;
   private final PasswordChangeRateLimiter passwordChangeRateLimiter;
   private final EmailVerifyRateLimiter emailVerifyRateLimiter;
   private final MeReadRateLimiter meReadRateLimiter;
@@ -76,24 +73,6 @@ public class UserController {
     userRegistrationRateLimiter.validateOrThrow(httpRequest);
     UserResponse response = userService.registerUser(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
-  }
-
-  @Operation(
-      summary = "Solicitar reset password",
-      description = "Inicia flujo de reset de password")
-  @ApiResponses(
-      value = {
-        @ApiResponse(responseCode = "202", description = "Solicitud aceptada"),
-        @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
-        @ApiResponse(responseCode = "429", description = "Demasiados intentos"),
-        @ApiResponse(responseCode = "500", description = "Error interno del servidor")
-      })
-  @PostMapping("/password/reset")
-  public ResponseEntity<Void> requestPasswordReset(
-      @Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
-    passwordResetRateLimiter.validateOrThrow(httpRequest);
-    userService.requestPasswordReset(request.email());
-    return ResponseEntity.accepted().build();
   }
 
   @Operation(summary = "Cambiar password", description = "Cambia password del usuario autenticado")

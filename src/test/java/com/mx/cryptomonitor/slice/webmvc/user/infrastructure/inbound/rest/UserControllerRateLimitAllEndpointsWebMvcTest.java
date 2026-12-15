@@ -28,7 +28,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
-import com.mx.cryptomonitor.user.application.dto.request.PasswordResetRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
 import com.mx.cryptomonitor.user.application.service.UserService;
@@ -37,7 +36,6 @@ import com.mx.cryptomonitor.user.domain.exception.TooManyMeDeleteRequestsExcepti
 import com.mx.cryptomonitor.user.domain.exception.TooManyMeReadRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyMeWriteRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyPasswordChangeRequestsException;
-import com.mx.cryptomonitor.user.domain.exception.TooManyPasswordResetRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyRegistrationRequestsException;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.UserController;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.problem.UserExceptionHandler;
@@ -101,26 +99,6 @@ class UserControllerRateLimitAllEndpointsWebMvcTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(header().string("Retry-After", "60"))
         .andExpect(jsonPath("$.errorCode").value("RATE_LIMIT_EXCEEDED"));
-  }
-
-  @Test
-  @DisplayName("POST /users/password/reset -> 429 + Retry-After (3 req/15 min)")
-  void passwordReset_rateLimited_returns_429_retryAfter() throws Exception {
-    doThrow(new TooManyPasswordResetRequestsException(120L))
-        .when(passwordResetRateLimiter)
-        .validateOrThrow(any());
-
-    PasswordResetRequest request = new PasswordResetRequest("user@example.com");
-
-    mockMvc
-        .perform(
-            post("/api/v1/users/password/reset")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(header().string("Retry-After", "120"))
-        .andExpect(jsonPath("$.errorCode").value("PASSWORD_RESET_RATE_LIMIT_EXCEEDED"));
   }
 
   @Test

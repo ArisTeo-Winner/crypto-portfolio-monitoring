@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.user.domain.repository;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,4 +17,10 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query("delete from Session s where s.user.id = :userId")
   int deleteAllByUserId(@Param("userId") UUID userId);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "update Session s set s.active = false, s.logoutTime = :now"
+          + " where s.user.id = :userId and s.active = true")
+  int deactivateAllActiveByUserId(@Param("userId") UUID userId, @Param("now") OffsetDateTime now);
 }
