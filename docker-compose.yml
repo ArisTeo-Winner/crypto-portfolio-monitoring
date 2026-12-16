@@ -100,6 +100,14 @@ services:
 
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # ADR-0055/0057: correos de seguridad (reset, código de verificación, cambio de contraseña).
+      # Vacías = la app arranca pero no envía correos (lo avisa en el log). Nunca escribir los
+      # valores aquí: van en .env (local) o en las variables del servicio (Render).
+      RESEND_BASE_URL: ${RESEND_BASE_URL:-https://api.resend.com}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+      # Base de los enlaces que van en los correos (reset, recuperar cuenta).
+      APP_FRONTEND_BASE_URL: ${APP_FRONTEND_BASE_URL:-http://localhost:3000}
       SPRINGDOC_API_DOCS_ENABLED: ${SPRINGDOC_API_DOCS_ENABLED:-false}
       SPRINGDOC_SWAGGER_UI_ENABLED: ${SPRINGDOC_SWAGGER_UI_ENABLED:-false}
       JAVA_TOOL_OPTIONS: -Duser.timezone=UTC
