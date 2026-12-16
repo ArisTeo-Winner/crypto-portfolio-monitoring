@@ -82,6 +82,11 @@ public class User {
 
   @Builder.Default private boolean active = true;
 
+  // ADR-0057 D2.1: true tras canjear el código, o desde el alta si Google ya lo verificó.
+  @Builder.Default
+  @Column(name = "email_verified", nullable = false)
+  private boolean emailVerified = false;
+
   @Builder.Default
   @Column(name = "created_at", nullable = false, updatable = false)
   private LocalDateTime createdAt = LocalDateTime.now();

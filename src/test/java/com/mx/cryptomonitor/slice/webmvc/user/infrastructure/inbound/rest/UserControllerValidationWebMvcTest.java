@@ -79,20 +79,6 @@ class UserControllerValidationWebMvcTest {
   }
 
   @Test
-  @DisplayName("POST /users/email/verify -> 400 ProblemDetail VALIDATION_ERROR for blank token")
-  void emailVerify_blankToken_returns_400_problemDetail() throws Exception {
-    mockMvc
-        .perform(
-            post("/api/v1/users/email/verify")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\":\"\"}"))
-        .andExpect(status().isBadRequest())
-        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
-        .andExpect(jsonPath("$.errors[0]").value(org.hamcrest.Matchers.containsString("token")));
-  }
-
-  @Test
   @DisplayName("PUT /users/me -> 400 ProblemDetail VALIDATION_ERROR for oversize fields")
   void meUpdate_oversizeBio_returns_400_problemDetail() throws Exception {
     String longBio = "x".repeat(501);

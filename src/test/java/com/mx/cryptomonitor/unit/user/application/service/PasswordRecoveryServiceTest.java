@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -49,6 +50,7 @@ class PasswordRecoveryServiceTest {
   @Mock private RefreshTokenStoreService refreshTokenStoreService;
   @Mock private PasswordEncoder passwordEncoder;
   @Mock private AuditLogService auditLogService;
+  @Mock private ApplicationEventPublisher eventPublisher;
 
   private PasswordRecoveryService service;
   private UUID userId;
@@ -68,6 +70,7 @@ class PasswordRecoveryServiceTest {
             auditLogService,
             Runnable::run,
             TransactionOperations.withoutTransaction(),
+            eventPublisher,
             "https://app.example.com/");
     userId = UUID.randomUUID();
     user = User.builder().id(userId).email("ana@example.com").firstName("Ana").build();
@@ -99,6 +102,7 @@ class PasswordRecoveryServiceTest {
             auditLogService,
             queued::add,
             TransactionOperations.withoutTransaction(),
+            eventPublisher,
             "https://app.example.com");
 
     queueing.requestReset("ana@example.com", "es", null);

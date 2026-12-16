@@ -45,7 +45,11 @@ public enum AuditEventType {
   // ADR-0055: recuperación de contraseña por correo.
   PASSWORD_RESET_REQUESTED(AuditOutcome.SUCCESS, true),
   PASSWORD_RESET_SUCCESS(AuditOutcome.SUCCESS, true),
-  PASSWORD_RESET_FAILED(AuditOutcome.FAILURE, false);
+  PASSWORD_RESET_FAILED(AuditOutcome.FAILURE, false),
+
+  PASSWORD_CHANGED(AuditOutcome.SUCCESS, true),
+  EMAIL_VERIFIED(AuditOutcome.SUCCESS, true),
+  EMAIL_VERIFICATION_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

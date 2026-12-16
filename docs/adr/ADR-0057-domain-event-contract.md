@@ -1,6 +1,6 @@
 # ADR-0057: Contrato de eventos de dominio para notificaciones (seguridad de cuenta y portafolio)
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-16, parte de seguridad implementada: action items 1–4)
 **Date:** 2026-12-16
 **Deciders:** Aristeo Ortiz (dueño de producto y arquitectura)
 **Módulos afectados:** `user`, `marketdata`, `portfolio` (puerto de consulta, v2), `shared`; consumidor `notification` (ADR-0056)
@@ -79,9 +79,9 @@ Reglas del contrato:
 
 - **No lleva el código.** El flujo:
   1. `UserService.register` guarda al usuario y publica el evento (misma transacción).
-  2. Si `LOCAL`, en `afterCommit` el `EmailVerificationService` (módulo `user`) genera el código de 6 dígitos con `SecureRandom`, guarda **su HMAC** en Redis (`auth:emailverify:{userId}`, TTL 15 min, máximo 5 intentos, uno vigente) y lo envía por la ruta segura con la plantilla `email-verification`.
+  2. Si `LOCAL`, el listener `UserSecurityEventsListener` (`@ApplicationModuleListener`, tras commit y con reintento del outbox) llama a `EmailVerificationService`, que (módulo `user`) genera el código de 6 dígitos con `SecureRandom`, guarda **su HMAC** en Redis (`auth:emailverify:{userId}`, TTL 15 min, máximo 5 intentos, uno vigente) y lo envía por la ruta segura con la plantilla `email-verification`.
   3. `notification` (ADR-0056) usa el evento para crear su *contact point* y, si quiere, un correo de bienvenida **sin** código.
-- Canje: `POST /api/v1/auth/email/verify {code}` (autenticado) y `POST /api/v1/auth/email/verify/resend` (límite 3/h). Reemplaza el stub `UserService.verifyEmail`. Comparación en tiempo constante; al quinto fallo se invalida el código.
+- Canje: `POST /api/v1/me/email/verify {code}` → 204 (autenticado, error único `EMAIL_VERIFICATION_CODE_INVALID`) y `POST /api/v1/me/email/verify/resend {locale?}` → 202 (límite 3/h por cuenta). Migración `V2026_12_16_02` añade `users.email_verified` (cuentas Google existentes = verificadas) y los tipos de auditoría `PASSWORD_CHANGED`, `EMAIL_VERIFIED`, `EMAIL_VERIFICATION_FAILED`. Se retira `POST /api/v1/users/email/verify`. Reemplaza el stub `UserService.verifyEmail`. Comparación en tiempo constante; al quinto fallo se invalida el código.
 - 6 dígitos son 10⁶ combinaciones: lo seguro lo dan el TTL corto, el tope de intentos y que el canje requiere sesión. Para operaciones de dinero no se reutiliza este código.
 
 #### 2. `PasswordResetRequestedEvent` — módulo `user`
@@ -190,10 +190,10 @@ Plantillas `{template}/{email}.{es|en}.{html,txt}` con escape por omisión; idio
 
 ## Action Items
 
-1. [ ] `DomainEvent` en `shared/event` y named interfaces `user.api.events`, `marketdata.api.events`.
-2. [ ] `PasswordChangedEvent` + correo SECURITY (reset y perfil).
-3. [ ] `UserRegisteredEvent` + `EmailVerificationService` (código HMAC en Redis, 15 min, 5 intentos) + endpoints verify/resend; retirar stub.
-4. [ ] `PasswordResetRequestedEvent` desde la tarea asíncrona del reset.
+1. [x] `DomainEvent` en `shared/event` y paquete `user.api.events` (se vuelve named interface cuando otro módulo lo consuma); `marketdata.api.events` pendiente.
+2. [x] `PasswordChangedEvent` + correo SECURITY (reset y perfil).
+3. [x] `UserRegisteredEvent` + `EmailVerificationService` (código HMAC en Redis, 15 min, 5 intentos) + endpoints verify/resend; retirar stub.
+4. [x] `PasswordResetRequestedEvent` desde la tarea asíncrona del reset.
 5. [ ] `SplitAdjustedEvent` desde el registro del split en `marketdata`; consumidor en ADR-0056 F3.
 6. [ ] `NewLoginDetectedEvent` publicado con aviso apagado; encender tras ADR-0038.
 7. [ ] Pruebas: contrato por evento (campos, `schemaVersion`, sin secretos por reflexión), redacción de `toString`, Modulith `Scenario` para publicación tras commit.

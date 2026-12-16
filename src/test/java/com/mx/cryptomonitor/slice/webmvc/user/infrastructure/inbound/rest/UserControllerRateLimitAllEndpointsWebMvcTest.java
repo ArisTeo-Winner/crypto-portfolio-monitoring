@@ -26,12 +26,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
 import com.mx.cryptomonitor.user.application.service.UserService;
-import com.mx.cryptomonitor.user.domain.exception.TooManyEmailVerifyRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyMeDeleteRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyMeReadRequestsException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyMeWriteRequestsException;
@@ -122,26 +120,6 @@ class UserControllerRateLimitAllEndpointsWebMvcTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(header().string("Retry-After", "30"))
         .andExpect(jsonPath("$.errorCode").value("PASSWORD_CHANGE_RATE_LIMIT_EXCEEDED"));
-  }
-
-  @Test
-  @DisplayName("POST /users/email/verify -> 429 + Retry-After (5 req/10 min)")
-  void emailVerify_rateLimited_returns_429_retryAfter() throws Exception {
-    doThrow(new TooManyEmailVerifyRequestsException(30L))
-        .when(emailVerifyRateLimiter)
-        .validateOrThrow(any());
-
-    EmailVerifyRequest request = new EmailVerifyRequest("token-abc");
-
-    mockMvc
-        .perform(
-            post("/api/v1/users/email/verify")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(header().string("Retry-After", "30"))
-        .andExpect(jsonPath("$.errorCode").value("EMAIL_VERIFY_RATE_LIMIT_EXCEEDED"));
   }
 
   @Test

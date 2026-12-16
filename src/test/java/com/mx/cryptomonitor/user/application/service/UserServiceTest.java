@@ -1,5 +1,11 @@
 package com.mx.cryptomonitor.user.application.service;
 
+import org.mockito.ArgumentCaptor;
+
+import com.mx.cryptomonitor.user.api.events.UserRegisteredEvent;
+
+import com.mx.cryptomonitor.user.api.events.PasswordChangedEvent;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
@@ -47,6 +54,7 @@ class UserServiceTest {
   @Mock private AuditLogService auditLogService;
   @Mock private RefreshTokenStoreService refreshTokenStoreService;
   @Mock private SessionRepository sessionRepository;
+  @Mock private ApplicationEventPublisher eventPublisher;
 
   @InjectMocks private UserService userService;
 
@@ -432,12 +440,47 @@ class UserServiceTest {
   }
 
   @Test
-  void verifyEmailShouldRejectBlankTokenAndAllowValidToken() {
-    assertThatThrownBy(() -> userService.verifyEmail(" "))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Invalid verification token");
+  void registerUserPublishesUserRegisteredWithoutAnyCode() {
+    UserRegistrationRequest request = registrationRequest();
+    User mapped = User.builder().email("newuser@example.com").username("newuser").build();
+    when(userMapper.toEntity(request)).thenReturn(mapped);
+    when(roleRepository.findByName("ROLE_USER"))
+        .thenReturn(Optional.of(Role.builder().name("ROLE_USER").build()));
+    when(userRepository.save(any(User.class)))
+        .thenAnswer(
+            invocation -> {
+              User saved = invocation.getArgument(0);
+              saved.setId(UUID.randomUUID());
+              return saved;
+            });
 
-    assertThatCode(() -> userService.verifyEmail("valid-token")).doesNotThrowAnyException();
+    userService.registerUser(request, "en");
+
+    ArgumentCaptor<UserRegisteredEvent> event = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+    verify(eventPublisher).publishEvent(event.capture());
+    assertThat(event.getValue().locale()).isEqualTo("en");
+    assertThat(event.getValue().emailVerificationRequired()).isTrue();
+    assertThat(event.getValue().registrationMethod())
+        .isEqualTo(UserRegisteredEvent.RegistrationMethod.LOCAL);
+  }
+
+  @Test
+  void changePasswordPublishesPasswordChangedWithMaskedContext() {
+    when(userRepository.findByEmailIgnoreCase(testUser.getEmail()))
+        .thenReturn(Optional.of(testUser));
+    when(passwordEncoderBean.matches("current", "hashedpassword")).thenReturn(true);
+    when(passwordEncoderBean.encode("new")).thenReturn("newhashed");
+    when(auditLogService.extractClientIp(any())).thenReturn("189.203.10.4");
+
+    userService.changePassword(testUser.getEmail(), "current", "new");
+
+    ArgumentCaptor<PasswordChangedEvent> event =
+        ArgumentCaptor.forClass(PasswordChangedEvent.class);
+    verify(eventPublisher).publishEvent(event.capture());
+    assertThat(event.getValue().changeMethod())
+        .isEqualTo(PasswordChangedEvent.ChangeMethod.PROFILE);
+    assertThat(event.getValue().clientIpMasked()).isEqualTo("189.203.*.*");
+    assertThat(event.getValue().toString()).doesNotContain("newhashed", "189.203.10.4");
   }
 
   private UserRegistrationRequest registrationRequest() {

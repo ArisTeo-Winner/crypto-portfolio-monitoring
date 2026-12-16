@@ -14,11 +14,14 @@ import java.util.concurrent.Executor;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
+import com.mx.cryptomonitor.user.api.events.PasswordChangedEvent;
+import com.mx.cryptomonitor.user.api.events.PasswordResetRequestedEvent;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.domain.exception.PasswordResetTokenInvalidException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
@@ -55,6 +58,7 @@ public class PasswordRecoveryService {
   private final AuditLogService auditLogService;
   private final Executor executor;
   private final TransactionOperations transactions;
+  private final ApplicationEventPublisher eventPublisher;
   private final String frontendBaseUrl;
 
   public PasswordRecoveryService(
@@ -68,6 +72,7 @@ public class PasswordRecoveryService {
       AuditLogService auditLogService,
       @Qualifier("passwordResetRequestExecutor") Executor executor,
       TransactionOperations transactions,
+      ApplicationEventPublisher eventPublisher,
       @Value("${app.frontend-base-url}") String frontendBaseUrl) {
     this.userRepository = userRepository;
     this.sessionRepository = sessionRepository;
@@ -79,6 +84,7 @@ public class PasswordRecoveryService {
     this.auditLogService = auditLogService;
     this.executor = executor;
     this.transactions = transactions;
+    this.eventPublisher = eventPublisher;
     this.frontendBaseUrl = stripTrailingSlash(frontendBaseUrl);
   }
 
@@ -118,6 +124,12 @@ public class PasswordRecoveryService {
     String resolvedLocale = resolveLocale(locale);
     Optional<String> issued = tokenStore.issue(account.getId());
     if (issued.isEmpty()) {
+      eventPublisher.publishEvent(
+          PasswordResetRequestedEvent.of(
+              account.getId(),
+              resolvedLocale,
+              PasswordResetRequestedEvent.Outcome.LIMIT_REACHED,
+              ClientContextSummary.maskIp(ipAddress)));
       return;
     }
     String rawToken = issued.get();
@@ -135,6 +147,12 @@ public class PasswordRecoveryService {
         account.getId(),
         ipAddress,
         userAgent);
+    eventPublisher.publishEvent(
+        PasswordResetRequestedEvent.of(
+            account.getId(),
+            resolvedLocale,
+            PasswordResetRequestedEvent.Outcome.LINK_SENT,
+            ClientContextSummary.maskIp(ipAddress)));
   }
 
   @Transactional
@@ -159,12 +177,22 @@ public class PasswordRecoveryService {
     user.setUpdatedAt(LocalDateTime.now());
     userRepository.save(user);
     refreshTokenStoreService.revokeAllByUserId(userId);
-    sessionRepository.deactivateAllActiveByUserId(userId, OffsetDateTime.now());
+    int sessionsClosed = sessionRepository.deactivateAllActiveByUserId(userId, OffsetDateTime.now());
     auditLogService.log(
         AuditEventType.PASSWORD_RESET_SUCCESS,
         "Password reset; all sessions closed",
         userId,
         request);
+    eventPublisher.publishEvent(
+        PasswordChangedEvent.of(
+            userId,
+            ClientContextSummary.resolveLocale(
+                null, request == null ? null : request.getHeader("Accept-Language")),
+            PasswordChangedEvent.ChangeMethod.RESET_LINK,
+            sessionsClosed,
+            ClientContextSummary.maskIp(auditLogService.extractClientIp(request)),
+            ClientContextSummary.summarizeUserAgent(
+                request == null ? null : request.getHeader("User-Agent"))));
   }
 
   private String resetLink(String locale, String rawToken) {

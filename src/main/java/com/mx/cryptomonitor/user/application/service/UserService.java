@@ -8,10 +8,13 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mx.cryptomonitor.user.api.events.PasswordChangedEvent;
+import com.mx.cryptomonitor.user.api.events.UserRegisteredEvent;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
 import com.mx.cryptomonitor.user.application.mapper.UserMapper;
@@ -23,6 +26,7 @@ import com.mx.cryptomonitor.user.domain.repository.RoleRepository;
 import com.mx.cryptomonitor.user.domain.repository.SessionRepository;
 import com.mx.cryptomonitor.user.domain.repository.UserRepository;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -41,6 +45,7 @@ public class UserService {
   private final AuditLogService auditLogService;
   private final RefreshTokenStoreService refreshTokenStoreService;
   private final SessionRepository sessionRepository;
+  private final ApplicationEventPublisher eventPublisher;
 
   // Método para obtener todos los usuarios
   public List<UserResponse> getAllUsers() {
@@ -156,6 +161,12 @@ public class UserService {
 
   @Transactional
   public UserResponse registerUser(UserRegistrationRequest request) {
+    return registerUser(request, ClientContextSummary.DEFAULT_LOCALE);
+  }
+
+  /** {@code locale} elige el idioma del correo con el código de verificación (ADR-0057 D2.1). */
+  @Transactional
+  public UserResponse registerUser(UserRegistrationRequest request, String locale) {
     // Verificar si el email o username ya están en uso
     String normalizedEmail = normalizeEmail(request.email());
     boolean emailExists = userRepository.findByEmailIgnoreCase(normalizedEmail).isPresent();
@@ -203,6 +214,13 @@ public class UserService {
     User savedUser = userRepository.save(user);
     auditLogService.log(
         AuditEventType.USER_REGISTER_SUCCESS, "User registration completed", savedUser.getId());
+    // En la misma transacción: el outbox lo entrega solo si el alta se confirma.
+    eventPublisher.publishEvent(
+        UserRegisteredEvent.of(
+            savedUser.getId(),
+            ClientContextSummary.resolveLocale(locale, null),
+            UserRegisteredEvent.RegistrationMethod.LOCAL,
+            true));
 
     // Convertir User a UserResponse
     return userMapper.toResponse(savedUser);
@@ -260,6 +278,12 @@ public class UserService {
 
   @Transactional
   public void changePassword(String email, String currentPassword, String newPassword) {
+    changePassword(email, currentPassword, newPassword, null);
+  }
+
+  @Transactional
+  public void changePassword(
+      String email, String currentPassword, String newPassword, HttpServletRequest request) {
     User user =
         userRepository
             .findByEmailIgnoreCase(normalizeEmail(email))
@@ -272,14 +296,18 @@ public class UserService {
     user.setPasswordHash(passwordEncoderBean.encode(newPassword));
     user.setUpdatedAt(LocalDateTime.now());
     userRepository.save(user);
-  }
-
-  @Transactional
-  public void verifyEmail(String token) {
-    // Placeholder: token verification flow not yet implemented.
-    if (token == null || token.isBlank()) {
-      throw new IllegalArgumentException("Invalid verification token");
-    }
+    auditLogService.log(
+        AuditEventType.PASSWORD_CHANGED, "Password changed from profile", user.getId(), request);
+    eventPublisher.publishEvent(
+        PasswordChangedEvent.of(
+            user.getId(),
+            ClientContextSummary.resolveLocale(
+                null, request == null ? null : request.getHeader("Accept-Language")),
+            PasswordChangedEvent.ChangeMethod.PROFILE,
+            0,
+            ClientContextSummary.maskIp(auditLogService.extractClientIp(request)),
+            ClientContextSummary.summarizeUserAgent(
+                request == null ? null : request.getHeader("User-Agent"))));
   }
 
   private String normalizeEmail(String email) {

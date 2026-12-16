@@ -15,13 +15,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
+import com.mx.cryptomonitor.user.application.service.ClientContextSummary;
 import com.mx.cryptomonitor.user.application.service.UserService;
-import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.EmailVerifyRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeDeleteRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeReadRateLimiter;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.security.MeWriteRateLimiter;
@@ -45,7 +44,6 @@ public class UserController {
   private final UserService userService;
   private final UserRegistrationRateLimiter userRegistrationRateLimiter;
   private final PasswordChangeRateLimiter passwordChangeRateLimiter;
-  private final EmailVerifyRateLimiter emailVerifyRateLimiter;
   private final MeReadRateLimiter meReadRateLimiter;
   private final MeWriteRateLimiter meWriteRateLimiter;
   private final MeDeleteRateLimiter meDeleteRateLimiter;
@@ -71,7 +69,10 @@ public class UserController {
   public ResponseEntity<UserResponse> registerUser(
       @Valid @RequestBody UserRegistrationRequest request, HttpServletRequest httpRequest) {
     userRegistrationRateLimiter.validateOrThrow(httpRequest);
-    UserResponse response = userService.registerUser(request);
+    UserResponse response =
+        userService.registerUser(
+            request,
+            ClientContextSummary.resolveLocale(null, httpRequest.getHeader("Accept-Language")));
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
@@ -94,23 +95,8 @@ public class UserController {
     if (email == null || email.isBlank()) {
       throw new IllegalArgumentException("User not authenticated");
     }
-    userService.changePassword(email, request.currentPassword(), request.newPassword());
-    return ResponseEntity.noContent().build();
-  }
-
-  @Operation(summary = "Verificar email", description = "Verifica email usando token")
-  @ApiResponses(
-      value = {
-        @ApiResponse(responseCode = "204", description = "Email verificado"),
-        @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
-        @ApiResponse(responseCode = "429", description = "Demasiados intentos"),
-        @ApiResponse(responseCode = "500", description = "Error interno del servidor")
-      })
-  @PostMapping("/email/verify")
-  public ResponseEntity<Void> verifyEmail(
-      @Valid @RequestBody EmailVerifyRequest request, HttpServletRequest httpRequest) {
-    emailVerifyRateLimiter.validateOrThrow(httpRequest);
-    userService.verifyEmail(request.token());
+    userService.changePassword(
+        email, request.currentPassword(), request.newPassword(), httpRequest);
     return ResponseEntity.noContent().build();
   }
 

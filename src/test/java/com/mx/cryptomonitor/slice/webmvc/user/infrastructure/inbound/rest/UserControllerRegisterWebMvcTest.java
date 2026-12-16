@@ -1,6 +1,7 @@
 package com.mx.cryptomonitor.slice.webmvc.user.infrastructure.inbound.rest;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -105,7 +106,7 @@ class UserControllerRegisterWebMvcTest {
             null,
             null);
 
-    when(userService.registerUser(any(UserRegistrationRequest.class))).thenReturn(mockResponse);
+    when(userService.registerUser(any(UserRegistrationRequest.class), anyString())).thenReturn(mockResponse);
 
     mockMvc
         .perform(
@@ -201,7 +202,7 @@ class UserControllerRegisterWebMvcTest {
             null,
             null);
 
-    when(userService.registerUser(any(UserRegistrationRequest.class)))
+    when(userService.registerUser(any(UserRegistrationRequest.class), anyString()))
         .thenThrow(new UserRegistrationConflictException("Registration conflict"));
 
     mockMvc
@@ -236,7 +237,7 @@ class UserControllerRegisterWebMvcTest {
             null,
             null);
 
-    when(userService.registerUser(any(UserRegistrationRequest.class)))
+    when(userService.registerUser(any(UserRegistrationRequest.class), anyString()))
         .thenThrow(new RuntimeException("DB leak should never be exposed"));
 
     mockMvc

@@ -20,7 +20,6 @@ import org.springframework.http.MediaType;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mx.cryptomonitor.integration.user.support.UserModuleIntegrationTest;
-import com.mx.cryptomonitor.user.application.dto.request.EmailVerifyRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
@@ -1233,34 +1232,6 @@ class UserControllerCrudIT extends UserModuleIntegrationTest {
                   .contentType(json())
                   .content(toJson(new PasswordChangeRequest(STRONG_PASSWORD, "NewP@ssw0rd!2026"))))
           .andExpect(status().isUnauthorized());
-    }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // POST /email/verify
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  @Nested
-  @DisplayName("POST /email/verify")
-  class EmailVerify {
-
-    @Test
-    @DisplayName("400 — token en blanco")
-    void verifyEmail_blankToken_returns400() throws Exception {
-      mockMvc
-          .perform(
-              post(BASE + "/email/verify")
-                  .contentType(json())
-                  .content(toJson(new EmailVerifyRequest("   "))))
-          .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    @DisplayName("400 — token ausente en el body")
-    void verifyEmail_missingToken_returns400() throws Exception {
-      mockMvc
-          .perform(post(BASE + "/email/verify").contentType(json()).content("{}"))
-          .andExpect(status().isBadRequest());
     }
   }
 

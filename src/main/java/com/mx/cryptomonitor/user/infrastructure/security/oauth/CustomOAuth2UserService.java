@@ -79,6 +79,8 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         user.setUpdatedAt(now);
         user.setLastLogin(now);
         user.setPasswordHash(null);
+        // Google solo llega aquí con correo verificado (ADR-0057 D2.1).
+        user.setEmailVerified(Boolean.TRUE.equals(emailVerified));
         user = userRepository.save(user);
 
         Role defaultRole =
@@ -111,6 +113,9 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                   .build());
         }
 
+        if (Boolean.TRUE.equals(emailVerified)) {
+          user.setEmailVerified(true);
+        }
         if (givenName != null) {
           user.setFirstName(givenName);
         }
