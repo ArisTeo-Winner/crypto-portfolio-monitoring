@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -116,6 +117,18 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
     reset(tokenOf(sent.get(1)), "An0ther#Pass")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errorCode").value("PASSWORD_RESET_TOKEN_INVALID"));
+  }
+
+  @Test
+  void withThreeLiveLinksAFourthRequestSendsNothingAndEvictsNone() throws Exception {
+    String email = register();
+    for (int i = 0; i < 4; i++) {
+      forgot(email, "es").andExpect(status().isAccepted());
+    }
+    ArgumentCaptor<SecureEmail> mails = ArgumentCaptor.forClass(SecureEmail.class);
+    verify(mailPort, after(1_500).times(3)).send(mails.capture());
+
+    reset(tokenOf(mails.getAllValues().get(0)), NEW_PASSWORD).andExpect(status().isNoContent());
   }
 
   @Test

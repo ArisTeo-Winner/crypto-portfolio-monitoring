@@ -120,7 +120,7 @@ class PasswordRecoveryServiceTest {
   @Test
   void knownEmailGetsALinkToTheLocalizedResetPage() {
     when(userRepository.findByEmailIgnoreCase("ana@example.com")).thenReturn(Optional.of(user));
-    when(tokenStore.issue(userId)).thenReturn("tok-123_ABC");
+    when(tokenStore.issue(userId)).thenReturn(Optional.of("tok-123_ABC"));
     when(tokenStore.ttl()).thenReturn(Duration.ofMinutes(30));
 
     service.requestReset("Ana@Example.com", "en", null);
@@ -138,9 +138,21 @@ class PasswordRecoveryServiceTest {
   }
 
   @Test
+  void whenTheUserAlreadyHasTheMaximumOfLiveLinksNothingIsSent() {
+    when(userRepository.findByEmailIgnoreCase("ana@example.com")).thenReturn(Optional.of(user));
+    when(tokenStore.issue(userId)).thenReturn(Optional.empty());
+
+    service.requestReset("ana@example.com", "es", null);
+
+    verifyNoInteractions(mailPort);
+    verify(auditLogService, never())
+        .log(any(AuditEventType.class), anyString(), any(UUID.class), any(), any());
+  }
+
+  @Test
   void missingOrUnknownLocaleFallsBackToSpanish() {
     when(userRepository.findByEmailIgnoreCase("ana@example.com")).thenReturn(Optional.of(user));
-    when(tokenStore.issue(userId)).thenReturn("t");
+    when(tokenStore.issue(userId)).thenReturn(Optional.of("t"));
     when(tokenStore.ttl()).thenReturn(Duration.ofMinutes(30));
 
     service.requestReset("ana@example.com", null, null);

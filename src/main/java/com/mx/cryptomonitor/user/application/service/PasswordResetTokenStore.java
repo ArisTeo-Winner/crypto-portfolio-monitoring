@@ -16,10 +16,10 @@ import org.springframework.stereotype.Service;
  * el token: quien lea Redis no puede canjearlo. Un solo uso (se borra al canjearse de forma
  * atómica).
  *
- * <p>Pedir un enlace nuevo <b>no</b> invalida los anteriores: la solicitud es anónima y, si lo
- * hiciera, cualquiera podría anular el enlace que el dueño acaba de recibir. Conviven hasta {@value
- * #MAX_ACTIVE_TOKENS} tokens por usuario (al pasar el tope se descarta el más viejo) y, al canjear
- * cualquiera, se borran todos los demás.
+ * <p>Una solicitud anónima nunca invalida un enlace vigente: ni al emitir otro, ni al llegar al
+ * tope. Conviven hasta {@value #MAX_ACTIVE_TOKENS} tokens por usuario; con el tope lleno no se
+ * emite otro hasta que alguno venza o se canjee (el dueño ya tiene esos enlaces en su buzón, porque
+ * todos se envían a su correo). Al canjear cualquiera se borran todos los demás.
  *
  * <p>Claves: {@code auth:pwreset:{hmac}} → userId, y {@code auth:pwreset:user-tokens:{userId}} →
  * conjunto ordenado de hmac vigentes (puntaje = momento de emisión). Ambas vencen con el TTL.
@@ -51,19 +51,29 @@ public class PasswordResetTokenStore {
     return ttl;
   }
 
-  /** Emite un token nuevo para el usuario sin invalidar los que sigan vigentes. */
-  public String issue(UUID userId) {
+  /**
+   * Emite un token nuevo sin invalidar los vigentes, o nada si el usuario ya tiene {@value
+   * #MAX_ACTIVE_TOKENS} vigentes.
+   */
+  public Optional<String> issue(UUID userId) {
+    String userKey = USER_KEY_PREFIX + userId;
+    long now = System.currentTimeMillis();
+    // Las entradas viejas del índice pertenecen a tokens cuyo TTL ya venció.
+    redisTemplate.opsForZSet().removeRangeByScore(userKey, 0, now - ttl.toMillis());
+    Long active = redisTemplate.opsForZSet().size(userKey);
+    if (active != null && active >= MAX_ACTIVE_TOKENS) {
+      return Optional.empty();
+    }
+
     byte[] bytes = new byte[TOKEN_BYTES];
     secureRandom.nextBytes(bytes);
     String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     String tokenHash = hashService.hmacSha256(rawToken);
-    String userKey = USER_KEY_PREFIX + userId;
 
     redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + tokenHash, userId.toString(), ttl);
-    redisTemplate.opsForZSet().add(userKey, tokenHash, System.currentTimeMillis());
+    redisTemplate.opsForZSet().add(userKey, tokenHash, now);
     redisTemplate.expire(userKey, ttl);
-    dropOldestBeyondLimit(userKey);
-    return rawToken;
+    return Optional.of(rawToken);
   }
 
   /**
@@ -87,20 +97,5 @@ public class PasswordResetTokenStore {
     }
     redisTemplate.delete(userKey);
     return Optional.of(UUID.fromString(userId));
-  }
-
-  private void dropOldestBeyondLimit(String userKey) {
-    Long size = redisTemplate.opsForZSet().size(userKey);
-    if (size == null || size <= MAX_ACTIVE_TOKENS) {
-      return;
-    }
-    Set<String> oldest = redisTemplate.opsForZSet().range(userKey, 0, size - MAX_ACTIVE_TOKENS - 1);
-    if (oldest == null) {
-      return;
-    }
-    for (String hash : oldest) {
-      redisTemplate.delete(TOKEN_KEY_PREFIX + hash);
-      redisTemplate.opsForZSet().remove(userKey, hash);
-    }
   }
 }

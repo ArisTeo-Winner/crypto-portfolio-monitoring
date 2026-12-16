@@ -66,7 +66,7 @@ public class PasswordRecoveryService {
       RefreshTokenStoreService refreshTokenStoreService,
       PasswordEncoder passwordEncoder,
       AuditLogService auditLogService,
-      @Qualifier("passwordResetMailExecutor") Executor executor,
+      @Qualifier("passwordResetRequestExecutor") Executor executor,
       TransactionOperations transactions,
       @Value("${app.frontend-base-url}") String frontendBaseUrl) {
     this.userRepository = userRepository;
@@ -116,7 +116,12 @@ public class PasswordRecoveryService {
     }
     User account = user.get();
     String resolvedLocale = resolveLocale(locale);
-    String rawToken = tokenStore.issue(account.getId());
+    Optional<String> issued = tokenStore.issue(account.getId());
+    if (issued.isEmpty()) {
+      return;
+    }
+    String rawToken = issued.get();
+    // Síncrono dentro de esta tarea: una segunda tarea compartiría la cola y podría descartarse.
     emailSender.send(
         emailRenderer.render(
             account.getEmail(),

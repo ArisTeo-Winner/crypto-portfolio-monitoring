@@ -6,7 +6,6 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -16,8 +15,8 @@ import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Envía un correo ya armado con Resend ({@code POST /emails}). Corre en su propio executor: la
- * petición HTTP del usuario no espera al proveedor (ADR-0055 D4).
+ * Envía un correo ya armado con Resend ({@code POST /emails}). Es síncrono: quien lo llama ya corre
+ * fuera de la petición HTTP (ADR-0055 D4), con un tiempo máximo de 10 s por envío.
  *
  * <p>La llave viaja en {@code Authorization: Bearer}; ni la llave, ni el destinatario, ni el cuerpo
  * (lleva el token) se escriben en logs. Sin configuración (entorno local) no se envía nada.
@@ -43,7 +42,6 @@ public class ResendSecureEmailAdapter implements SecureEmailSender {
   }
 
   @Override
-  @Async("passwordResetMailExecutor")
   public void send(SecureEmail email) {
     if (apiKey.isEmpty() || from.isEmpty()) {
       log.warn("Resend no configurado (RESEND_API_KEY/RESEND_FROM); no se envía el correo");
