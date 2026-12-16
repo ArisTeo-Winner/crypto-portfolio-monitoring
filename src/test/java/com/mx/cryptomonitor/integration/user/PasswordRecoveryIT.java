@@ -1,9 +1,9 @@
 package com.mx.cryptomonitor.integration.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,7 +59,7 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
   void unknownEmailAnswersTheSameAndSendsNothing() throws Exception {
     forgot("nadie_" + UUID.randomUUID() + "@test.local", "es").andExpect(status().isAccepted());
 
-    verify(mailPort, never()).send(org.mockito.ArgumentMatchers.any());
+    verify(mailPort, after(1_000).never()).send(org.mockito.ArgumentMatchers.any());
   }
 
   @Test
@@ -104,18 +104,18 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
   }
 
   @Test
-  void aNewerLinkInvalidatesTheOlderOne() throws Exception {
+  void aNewerLinkDoesNotInvalidateTheOlderOneButUsingAnyBurnsTheRest() throws Exception {
     String email = register();
     forgot(email, "es").andExpect(status().isAccepted());
     forgot(email, "es").andExpect(status().isAccepted());
     ArgumentCaptor<SecureEmail> mails = ArgumentCaptor.forClass(SecureEmail.class);
-    verify(mailPort, times(2)).send(mails.capture());
+    verify(mailPort, timeout(5_000).times(2)).send(mails.capture());
     List<SecureEmail> sent = mails.getAllValues();
 
-    reset(tokenOf(sent.get(0)), NEW_PASSWORD)
+    reset(tokenOf(sent.get(0)), NEW_PASSWORD).andExpect(status().isNoContent());
+    reset(tokenOf(sent.get(1)), "An0ther#Pass")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errorCode").value("PASSWORD_RESET_TOKEN_INVALID"));
-    reset(tokenOf(sent.get(1)), NEW_PASSWORD).andExpect(status().isNoContent());
   }
 
   @Test
@@ -182,7 +182,7 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
 
   private SecureEmail capturedMail() {
     ArgumentCaptor<SecureEmail> mail = ArgumentCaptor.forClass(SecureEmail.class);
-    verify(mailPort).send(mail.capture());
+    verify(mailPort, timeout(5_000)).send(mail.capture());
     return mail.getValue();
   }
 

@@ -12,6 +12,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender.SecureEmail;
@@ -63,6 +66,8 @@ class PasswordRecoveryServiceTest {
             refreshTokenStoreService,
             passwordEncoder,
             auditLogService,
+            Runnable::run,
+            TransactionOperations.withoutTransaction(),
             "https://app.example.com/");
     userId = UUID.randomUUID();
     user = User.builder().id(userId).email("ana@example.com").firstName("Ana").build();
@@ -74,7 +79,32 @@ class PasswordRecoveryServiceTest {
 
     service.requestReset(" Nadie@Example.com ", "es", null);
 
-    verifyNoInteractions(tokenStore, mailPort, auditLogService);
+    verifyNoInteractions(tokenStore, mailPort);
+    verify(auditLogService, never())
+        .log(any(AuditEventType.class), anyString(), any(UUID.class), any(), any());
+  }
+
+  @Test
+  void requestOnlyEnqueuesWorkInTheCallerThread() {
+    List<Runnable> queued = new ArrayList<>();
+    PasswordRecoveryService queueing =
+        new PasswordRecoveryService(
+            userRepository,
+            sessionRepository,
+            tokenStore,
+            new PasswordResetEmailRenderer(),
+            mailPort,
+            refreshTokenStoreService,
+            passwordEncoder,
+            auditLogService,
+            queued::add,
+            TransactionOperations.withoutTransaction(),
+            "https://app.example.com");
+
+    queueing.requestReset("ana@example.com", "es", null);
+
+    assertThat(queued).hasSize(1);
+    verifyNoInteractions(userRepository, tokenStore, mailPort);
   }
 
   @Test
@@ -104,7 +134,7 @@ class PasswordRecoveryServiceTest {
         .contains("30 minutes");
     assertThat(mail.getValue().toString()).doesNotContain("tok-123_ABC", "ana@example.com");
     verify(auditLogService)
-        .log(eq(AuditEventType.PASSWORD_RESET_REQUESTED), anyString(), eq(userId), isNull());
+        .log(eq(AuditEventType.PASSWORD_RESET_REQUESTED), anyString(), eq(userId), any(), any());
   }
 
   @Test

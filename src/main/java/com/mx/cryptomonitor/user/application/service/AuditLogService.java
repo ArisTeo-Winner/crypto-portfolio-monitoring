@@ -44,6 +44,25 @@ public class AuditLogService implements RecordAuditEntryUseCase {
 
   public void log(
       AuditEventType eventType, String description, UUID userId, HttpServletRequest request) {
+    log(
+        eventType,
+        description,
+        userId,
+        extractClientIp(request),
+        request != null ? nullToEmpty(request.getHeader("User-Agent")) : "");
+  }
+
+  /**
+   * Variante para trabajo fuera del hilo de la petición: la IP y el User-Agent se capturan antes
+   * con {@link #extractClientIp} y el encabezado, porque el {@link HttpServletRequest} se recicla al
+   * responder.
+   */
+  public void log(
+      AuditEventType eventType,
+      String description,
+      UUID userId,
+      String ipAddress,
+      String userAgent) {
     AuditEntry entry =
         new AuditEntry(
             AuditEntry.CURRENT_SCHEMA_VERSION,
@@ -53,10 +72,8 @@ public class AuditLogService implements RecordAuditEntryUseCase {
             eventType.name(),
             eventType.outcome(),
             truncate(safeDefault(description, "No description"), MAX_DESCRIPTION_LENGTH),
-            truncate(extractClientIp(request), MAX_IP_LENGTH),
-            truncate(
-                request != null ? nullToEmpty(request.getHeader("User-Agent")) : "",
-                MAX_USER_AGENT_LENGTH),
+            truncate(nullToEmpty(ipAddress), MAX_IP_LENGTH),
+            truncate(nullToEmpty(userAgent), MAX_USER_AGENT_LENGTH),
             MDC.get(TRACE_ID_KEY),
             MDC.get(REQUEST_ID_KEY));
 
@@ -83,7 +100,7 @@ public class AuditLogService implements RecordAuditEntryUseCase {
     return null;
   }
 
-  private String extractClientIp(HttpServletRequest request) {
+  public String extractClientIp(HttpServletRequest request) {
     if (request == null) {
       return "";
     }

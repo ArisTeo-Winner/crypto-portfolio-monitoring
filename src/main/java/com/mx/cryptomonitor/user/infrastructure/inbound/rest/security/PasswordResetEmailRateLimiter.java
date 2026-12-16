@@ -20,6 +20,10 @@ import com.mx.cryptomonitor.user.domain.exception.TooManyPasswordResetRequestsEx
  * Límite de solicitudes de recuperación por correo destino (ADR-0055), además del límite por IP:
  * evita que alguien llene de correos el buzón de otra persona rotando de IP. La llave es el SHA-256
  * del correo normalizado; el correo nunca queda en claro en el almacén de límites.
+ *
+ * <p>Pasado el límite no se responde 429: quien pide el enlace casi nunca es el dueño cuando hay
+ * abuso, y un 429 dejaría al dueño sin poder pedirlo. El controlador responde 202 igual y
+ * simplemente no se envía nada.
  */
 @Component
 public class PasswordResetEmailRateLimiter extends AbstractRequestRateLimiter {
@@ -51,8 +55,14 @@ public class PasswordResetEmailRateLimiter extends AbstractRequestRateLimiter {
     validateConfig(maxAttempts, windowSeconds);
   }
 
-  public void validateEmailOrThrow(String email) {
-    validateKeyOrThrow(sha256(email == null ? "" : email.trim().toLowerCase(Locale.ROOT)));
+  /** {@code true} si aún se puede enviar un enlace a este correo; consume un intento. */
+  public boolean tryAcquire(String email) {
+    try {
+      validateKeyOrThrow(sha256(email == null ? "" : email.trim().toLowerCase(Locale.ROOT)));
+      return true;
+    } catch (TooManyPasswordResetRequestsException ex) {
+      return false;
+    }
   }
 
   @Override

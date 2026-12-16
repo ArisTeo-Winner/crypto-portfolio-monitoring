@@ -36,19 +36,20 @@ public class PasswordRecoveryController {
   @Operation(
       summary = "Solicitar enlace de recuperación",
       description =
-          "Responde 202 exista o no el correo. Si existe, envía un enlace de un solo uso que vence"
-              + " en 30 minutos.")
+          "Responde 202 exista o no el correo, y también cuando ese correo ya recibió demasiados"
+              + " enlaces. Si existe, envía un enlace de un solo uso que vence en 30 minutos.")
   @ApiResponses({
     @ApiResponse(responseCode = "202", description = "Solicitud aceptada"),
     @ApiResponse(responseCode = "400", description = "Solicitud inválida"),
-    @ApiResponse(responseCode = "429", description = "Demasiados intentos")
+    @ApiResponse(responseCode = "429", description = "Demasiados intentos desde esta IP")
   })
   @PostMapping("/forgot")
   public ResponseEntity<Void> forgot(
       @Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest httpRequest) {
     ipRateLimiter.validateOrThrow(httpRequest);
-    emailRateLimiter.validateEmailOrThrow(request.email());
-    passwordRecoveryService.requestReset(request.email(), request.locale(), httpRequest);
+    if (emailRateLimiter.tryAcquire(request.email())) {
+      passwordRecoveryService.requestReset(request.email(), request.locale(), httpRequest);
+    }
     return ResponseEntity.accepted().build();
   }
 
