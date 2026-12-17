@@ -233,6 +233,13 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(registration)))
         .andExpect(status().isCreated());
+    // ADR-0057: el registro dispara aparte el correo con el código de verificación. Se espera a
+    // que llegue y se descarta, para que las aserciones solo vean correos de recuperación.
+    verify(mailPort, timeout(5_000))
+        .send(
+            org.mockito.ArgumentMatchers.argThat(
+                mail -> mail.to().equals(email) && mail.subject().equals("Verifica tu correo")));
+    clearInvocations(mailPort);
     return email;
   }
 }
