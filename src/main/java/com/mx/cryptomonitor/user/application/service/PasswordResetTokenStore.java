@@ -3,12 +3,15 @@ package com.mx.cryptomonitor.user.application.service;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 /**
@@ -29,9 +32,22 @@ public class PasswordResetTokenStore {
 
   static final int MAX_ACTIVE_TOKENS = 3;
   private static final String TOKEN_KEY_PREFIX = "auth:pwreset:";
-  // Prefijo distinto del de la versión anterior (un String por usuario) para no chocar con WRONGTYPE.
+  // Prefijo distinto del de la versión anterior (un String por usuario) para no chocar con
+  // WRONGTYPE.
   private static final String USER_KEY_PREFIX = "auth:pwreset:user-tokens:";
   private static final int TOKEN_BYTES = 32;
+
+  // KEYS[1] índice del usuario, KEYS[2] clave del token; ARGV: hash, userId, ahora, ttl ms, tope.
+  // Las entradas viejas del índice pertenecen a tokens cuyo TTL ya venció.
+  private static final RedisScript<Long> ISSUE_SCRIPT =
+      new DefaultRedisScript<>(
+          "redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, tonumber(ARGV[3]) - tonumber(ARGV[4])) "
+              + "if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[5]) then return 0 end "
+              + "redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[4]) "
+              + "redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1]) "
+              + "redis.call('PEXPIRE', KEYS[1], ARGV[4]) "
+              + "return 1",
+          Long.class);
 
   private final StringRedisTemplate redisTemplate;
   private final RefreshTokenHashService hashService;
@@ -56,23 +72,25 @@ public class PasswordResetTokenStore {
    * #MAX_ACTIVE_TOKENS} vigentes.
    */
   public Optional<String> issue(UUID userId) {
-    String userKey = USER_KEY_PREFIX + userId;
-    long now = System.currentTimeMillis();
-    // Las entradas viejas del índice pertenecen a tokens cuyo TTL ya venció.
-    redisTemplate.opsForZSet().removeRangeByScore(userKey, 0, now - ttl.toMillis());
-    Long active = redisTemplate.opsForZSet().size(userKey);
-    if (active != null && active >= MAX_ACTIVE_TOKENS) {
-      return Optional.empty();
-    }
-
     byte[] bytes = new byte[TOKEN_BYTES];
     secureRandom.nextBytes(bytes);
     String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     String tokenHash = hashService.hmacSha256(rawToken);
 
-    redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + tokenHash, userId.toString(), ttl);
-    redisTemplate.opsForZSet().add(userKey, tokenHash, now);
-    redisTemplate.expire(userKey, ttl);
+    // Contar y emitir en un solo paso: las solicitudes corren en paralelo en el executor y un
+    // check-then-act en Java dejaría que dos tareas vieran el mismo conteo y rebasaran el tope.
+    Long issued =
+        redisTemplate.execute(
+            ISSUE_SCRIPT,
+            List.of(USER_KEY_PREFIX + userId, TOKEN_KEY_PREFIX + tokenHash),
+            tokenHash,
+            userId.toString(),
+            String.valueOf(System.currentTimeMillis()),
+            String.valueOf(ttl.toMillis()),
+            String.valueOf(MAX_ACTIVE_TOKENS));
+    if (issued == null || issued == 0L) {
+      return Optional.empty();
+    }
     return Optional.of(rawToken);
   }
 
