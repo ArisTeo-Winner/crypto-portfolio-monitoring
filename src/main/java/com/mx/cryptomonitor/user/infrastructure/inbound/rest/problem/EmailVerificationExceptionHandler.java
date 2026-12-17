@@ -14,14 +14,17 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.mx.cryptomonitor.shared.infrastructure.problem.ApiProblemDetailsFactory;
 import com.mx.cryptomonitor.user.domain.exception.EmailVerificationCodeInvalidException;
+import com.mx.cryptomonitor.user.domain.exception.EmailVerificationLinkInvalidException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyEmailVerifyRequestsException;
 import com.mx.cryptomonitor.user.infrastructure.inbound.rest.EmailVerificationController;
+import com.mx.cryptomonitor.user.infrastructure.inbound.rest.EmailVerificationLinkController;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 
 /** Errores RFC 9457 de la verificación de correo (ADR-0057). */
-@RestControllerAdvice(assignableTypes = EmailVerificationController.class)
+@RestControllerAdvice(
+    assignableTypes = {EmailVerificationController.class, EmailVerificationLinkController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class EmailVerificationExceptionHandler {
@@ -67,6 +70,19 @@ public class EmailVerificationExceptionHandler {
             "The verification code is invalid or has expired. Request a new one.",
             request,
             "EMAIL_VERIFICATION_CODE_INVALID",
+            List.of()));
+  }
+
+  @ExceptionHandler(EmailVerificationLinkInvalidException.class)
+  public ResponseEntity<ProblemDetail> handleInvalidLink(HttpServletRequest request) {
+    return ApiProblemDetailsFactory.toProblemResponse(
+        ApiProblemDetailsFactory.create(
+            HttpStatus.BAD_REQUEST,
+            "email-verification-link-invalid",
+            "Invalid Verification Link",
+            "The verification link is invalid, expired or already used. Request a new one.",
+            request,
+            "EMAIL_VERIFICATION_LINK_INVALID",
             List.of()));
   }
 

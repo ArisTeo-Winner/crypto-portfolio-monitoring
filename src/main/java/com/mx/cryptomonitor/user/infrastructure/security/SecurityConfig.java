@@ -114,7 +114,7 @@ public class SecurityConfig {
                       "/api/v1/users/register",
                       "/api/v1/auth/password/forgot",
                       "/api/v1/auth/password/reset",
-                      "/api/v1/users/email/verify",
+                      "/api/v1/auth/email/verify-link",
                       "/api/v1/marketdata/stock",
                       "/api/v1/marketdata/**",
                       "/api/v1/marketdata/stock/historical/{symbol}/{date}",

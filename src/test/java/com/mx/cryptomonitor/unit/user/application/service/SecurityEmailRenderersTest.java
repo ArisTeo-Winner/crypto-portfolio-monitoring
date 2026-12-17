@@ -59,9 +59,20 @@ class SecurityEmailRenderersTest {
   @Test
   void verificationCodeGoesInTheBodyButNeverInTheSubject() {
     SecureEmail email =
-        new EmailVerificationEmailRenderer().render("ana@example.com", "Ana", "042917", "es", 15);
+        new EmailVerificationEmailRenderer()
+            .render(
+                "ana@example.com",
+                "Ana",
+                "042917",
+                "https://app.example.com/es/verify-email?token=TKN",
+                "es",
+                15);
 
-    assertThat(email.subject()).doesNotContain("042917");
+    assertThat(email.subject()).doesNotContain("042917", "TKN");
+    assertThat(email.html())
+        .contains("https://app.example.com/es/verify-email?token=TKN", "Verificar mi correo");
+    assertThat(email.text()).contains("https://app.example.com/es/verify-email?token=TKN");
+    assertThat(email.toString()).doesNotContain("TKN");
     assertThat(email.text()).contains("042917", "15 minutos");
     assertThat(email.html()).contains("042917");
     assertThat(email.toString()).doesNotContain("042917", "ana@example.com");

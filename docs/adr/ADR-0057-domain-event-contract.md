@@ -88,6 +88,16 @@ Reglas del contrato:
 
 Sobre D1 + nada más (`userId`, `locale` del `Accept-Language` de la verificación). Se publica en la misma transacción que marca `email_verified`, solo la primera vez (verificar de nuevo no lo repite). El listener envía la **bienvenida definitiva** ("Tu cuenta está lista" / "Your account is ready") con botón a `{frontend}/{locale}/dashboard`. El outbox entrega al menos una vez: una marca Redis `notify:welcome:{userId}` (`SETNX`, 30 días) evita una segunda bienvenida y se libera si el envío falla, para que el reintento sí envíe. Sin secretos: el correo no lleva enlaces con token.
 
+#### 1c. Enlace de verificación (botón del correo) — rev. 2026-12-17
+
+No es un evento: el correo de verificación lleva, además del código, un botón a `{frontend}/{locale}/verify-email?token=…`. El token (32 bytes Base64 URL) se emite junto con el código y vale lo mismo; se guarda solo su HMAC (`auth:emailverify:link:{hmac}` → userId, y campo `l` en el hash del código). Usar el código o el enlace borra ambos; reenviar reemplaza ambos; TTL 15 min.
+
+- `POST /api/v1/auth/email/verify-link {token}` público (se abre en otro dispositivo, sin sesión). 204 / 400 `EMAIL_VERIFICATION_LINK_INVALID` (un solo error: inexistente, vencido o usado) / 429 `EMAIL_VERIFY_RATE_LIMIT_EXCEEDED`.
+- **Solo verifica, nunca emite sesión**: quien tenga acceso al buzón no entra a la cuenta.
+- POST, no GET, y la página del frontend verifica solo al hacer clic: los antivirus de correo abren los enlaces.
+- Límite por token (5/15 min) + tope global (300/min), no por IP: detrás del BFF todo llega con la IP de Vercel (ADR-0038).
+- Canje atómico con `GETDEL`; el token debe coincidir con el vigente del usuario (uno reemplazado no sirve).
+
 #### 2. `PasswordResetRequestedEvent` — módulo `user`
 
 | Campo | Tipo | Nota |
@@ -199,6 +209,7 @@ Plantillas `{template}/{email}.{es|en}.{html,txt}` con escape por omisión; idio
 2. [x] `PasswordChangedEvent` + correo SECURITY (reset y perfil).
 3. [x] `UserRegisteredEvent` + `EmailVerificationService` (código HMAC en Redis, 15 min, 5 intentos) + endpoints verify/resend; retirar stub.
 4. [x] `PasswordResetRequestedEvent` desde la tarea asíncrona del reset.
+3c. [x] Enlace de verificación de un solo uso en el correo + `POST /api/v1/auth/email/verify-link` (rev. 2026-12-17).
 3b. [x] `EmailVerifiedEvent` + correo de bienvenida al verificar (rev. 2026-12-16).
 5. [ ] `SplitAdjustedEvent` desde el registro del split en `marketdata`; consumidor en ADR-0056 F3.
 6. [ ] `NewLoginDetectedEvent` publicado con aviso apagado; encender tras ADR-0038.

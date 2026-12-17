@@ -26,6 +26,7 @@ import com.mx.cryptomonitor.user.application.service.EmailVerificationCodeStore;
 import com.mx.cryptomonitor.user.application.service.EmailVerificationEmailRenderer;
 import com.mx.cryptomonitor.user.application.service.EmailVerificationService;
 import com.mx.cryptomonitor.user.domain.exception.EmailVerificationCodeInvalidException;
+import com.mx.cryptomonitor.user.domain.exception.EmailVerificationLinkInvalidException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
 import com.mx.cryptomonitor.user.domain.model.User;
 import com.mx.cryptomonitor.user.domain.repository.UserRepository;
@@ -51,7 +52,8 @@ class EmailVerificationServiceTest {
             new EmailVerificationEmailRenderer(),
             emailSender,
             auditLogService,
-            eventPublisher);
+            eventPublisher,
+            "https://app.example.com/");
     user = new User();
     user.setId(UUID.randomUUID());
     user.setEmail("ana@example.com");
@@ -61,12 +63,17 @@ class EmailVerificationServiceTest {
   @Test
   void issuesAndSendsACodeToAnUnverifiedAccount() {
     when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
-    when(codeStore.issue(user.getId())).thenReturn("123456");
+    when(codeStore.issue(user.getId()))
+        .thenReturn(new EmailVerificationCodeStore.Issued("123456", "LINKTOKEN"));
     when(codeStore.ttl()).thenReturn(Duration.ofMinutes(15));
 
     service.issueAndSend(user.getId(), "es");
 
-    verify(emailSender).send(any(SecureEmailSender.SecureEmail.class));
+    org.mockito.ArgumentCaptor<SecureEmailSender.SecureEmail> mail =
+        org.mockito.ArgumentCaptor.forClass(SecureEmailSender.SecureEmail.class);
+    verify(emailSender).send(mail.capture());
+    assertThat(mail.getValue().text())
+        .contains("123456", "https://app.example.com/es/verify-email?token=LINKTOKEN");
   }
 
   @Test
@@ -122,5 +129,53 @@ class EmailVerificationServiceTest {
     verify(auditLogService)
         .log(eq(AuditEventType.EMAIL_VERIFICATION_FAILED), any(), eq(user.getId()), any());
     verify(eventPublisher, never()).publishEvent(any(Object.class));
+  }
+
+  @Test
+  void aValidLinkVerifiesAuditsAndPublishesWithoutASession() {
+    when(codeStore.consumeLink("LINKTOKEN")).thenReturn(Optional.of(user.getId()));
+    when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+    service.verifyLink("LINKTOKEN", null);
+
+    assertThat(user.isEmailVerified()).isTrue();
+    verify(userRepository).save(user);
+    verify(auditLogService)
+        .log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
+    verify(eventPublisher)
+        .publishEvent(org.mockito.ArgumentMatchers.<Object>argThat(e -> e instanceof EmailVerifiedEvent));
+  }
+
+  @Test
+  void anUnknownExpiredOrUsedLinkFailsWithOneGenericError() {
+    when(codeStore.consumeLink("NOPE")).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.verifyLink("NOPE", null))
+        .isInstanceOf(EmailVerificationLinkInvalidException.class);
+    verify(userRepository, never()).save(any());
+    verify(eventPublisher, never()).publishEvent(any(Object.class));
+  }
+
+  @Test
+  void aLinkForAnAlreadyVerifiedAccountSucceedsWithoutASecondWelcome() {
+    user.setEmailVerified(true);
+    when(codeStore.consumeLink("LINKTOKEN")).thenReturn(Optional.of(user.getId()));
+    when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+    service.verifyLink("LINKTOKEN", null);
+
+    verify(userRepository, never()).save(any());
+    verify(eventPublisher, never()).publishEvent(any(Object.class));
+  }
+
+  @Test
+  void aLinkForAnInactiveAccountIsRejected() {
+    user.setActive(false);
+    when(codeStore.consumeLink("LINKTOKEN")).thenReturn(Optional.of(user.getId()));
+    when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+    assertThatThrownBy(() -> service.verifyLink("LINKTOKEN", null))
+        .isInstanceOf(EmailVerificationLinkInvalidException.class);
+    assertThat(user.isEmailVerified()).isFalse();
   }
 }
