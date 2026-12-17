@@ -16,8 +16,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.mx.cryptomonitor.user.api.events.EmailVerifiedEvent;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.application.service.AuditLogService;
 import com.mx.cryptomonitor.user.application.service.EmailVerificationCodeStore;
@@ -35,6 +37,7 @@ class EmailVerificationServiceTest {
   @Mock private EmailVerificationCodeStore codeStore;
   @Mock private SecureEmailSender emailSender;
   @Mock private AuditLogService auditLogService;
+  @Mock private ApplicationEventPublisher eventPublisher;
 
   private EmailVerificationService service;
   private User user;
@@ -47,7 +50,8 @@ class EmailVerificationServiceTest {
             codeStore,
             new EmailVerificationEmailRenderer(),
             emailSender,
-            auditLogService);
+            auditLogService,
+            eventPublisher);
     user = new User();
     user.setId(UUID.randomUUID());
     user.setEmail("ana@example.com");
@@ -87,6 +91,23 @@ class EmailVerificationServiceTest {
     verify(userRepository).save(user);
     verify(auditLogService)
         .log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
+    verify(eventPublisher)
+        .publishEvent(
+            org.mockito.ArgumentMatchers.<Object>argThat(
+                e ->
+                    e instanceof EmailVerifiedEvent v
+                        && v.userId().equals(user.getId())
+                        && v.locale().equals("es")));
+  }
+
+  @Test
+  void anAlreadyVerifiedAccountDoesNotPublishASecondWelcome() {
+    user.setEmailVerified(true);
+    when(userRepository.findByEmailIgnoreCase("ana@example.com")).thenReturn(Optional.of(user));
+
+    service.verify("ana@example.com", "123456", null);
+
+    verify(eventPublisher, never()).publishEvent(any(Object.class));
   }
 
   @Test
@@ -100,5 +121,6 @@ class EmailVerificationServiceTest {
     verify(userRepository, never()).save(any());
     verify(auditLogService)
         .log(eq(AuditEventType.EMAIL_VERIFICATION_FAILED), any(), eq(user.getId()), any());
+    verify(eventPublisher, never()).publishEvent(any(Object.class));
   }
 }

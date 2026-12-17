@@ -84,6 +84,10 @@ Reglas del contrato:
 - Canje: `POST /api/v1/me/email/verify {code}` → 204 (autenticado, error único `EMAIL_VERIFICATION_CODE_INVALID`) y `POST /api/v1/me/email/verify/resend {locale?}` → 202 (límite 3/h por cuenta). Migración `V2026_12_16_02` añade `users.email_verified` (cuentas Google existentes = verificadas) y los tipos de auditoría `PASSWORD_CHANGED`, `EMAIL_VERIFIED`, `EMAIL_VERIFICATION_FAILED`. Se retira `POST /api/v1/users/email/verify`. Reemplaza el stub `UserService.verifyEmail`. Comparación en tiempo constante; al quinto fallo se invalida el código.
 - 6 dígitos son 10⁶ combinaciones: lo seguro lo dan el TTL corto, el tope de intentos y que el canje requiere sesión. Para operaciones de dinero no se reutiliza este código.
 
+#### 1b. `EmailVerifiedEvent` — módulo `user` (rev. 2026-12-16, flujo de 2 correos)
+
+Sobre D1 + nada más (`userId`, `locale` del `Accept-Language` de la verificación). Se publica en la misma transacción que marca `email_verified`, solo la primera vez (verificar de nuevo no lo repite). El listener envía la **bienvenida definitiva** ("Tu cuenta está lista" / "Your account is ready") con botón a `{frontend}/{locale}/dashboard`. El outbox entrega al menos una vez: una marca Redis `notify:welcome:{userId}` (`SETNX`, 30 días) evita una segunda bienvenida y se libera si el envío falla, para que el reintento sí envíe. Sin secretos: el correo no lleva enlaces con token.
+
 #### 2. `PasswordResetRequestedEvent` — módulo `user`
 
 | Campo | Tipo | Nota |
@@ -161,6 +165,7 @@ Hoy un split **no se aplica por usuario**: es un ajuste no-mutante por fecha que
 | `PasswordResetRequestedEvent` | Sí (tarea del reset) | Auditoría | — |
 | `PasswordChangedEvent` | Sí | Correo SECURITY por la ruta segura de `user` mientras no exista `notification` | — |
 | `UserRegisteredEvent` + código | Sí | `EmailVerificationService` | Plantilla `email-verification` |
+| `EmailVerifiedEvent` | Sí | `SecurityNotificationService` | Bienvenida definitiva |
 | `SplitAdjustedEvent` | Sí (registro del split en `marketdata`) | Bandeja/correo cuando exista `notification` (ADR-0056 F3, reparto por símbolo) | F3 |
 | `NewLoginDetectedEvent` | Se publica | Aviso apagado | ADR-0038 |
 | `PriceAlertTriggeredEvent` | No | — | ADR de watchlist |
@@ -194,6 +199,7 @@ Plantillas `{template}/{email}.{es|en}.{html,txt}` con escape por omisión; idio
 2. [x] `PasswordChangedEvent` + correo SECURITY (reset y perfil).
 3. [x] `UserRegisteredEvent` + `EmailVerificationService` (código HMAC en Redis, 15 min, 5 intentos) + endpoints verify/resend; retirar stub.
 4. [x] `PasswordResetRequestedEvent` desde la tarea asíncrona del reset.
+3b. [x] `EmailVerifiedEvent` + correo de bienvenida al verificar (rev. 2026-12-16).
 5. [ ] `SplitAdjustedEvent` desde el registro del split en `marketdata`; consumidor en ADR-0056 F3.
 6. [ ] `NewLoginDetectedEvent` publicado con aviso apagado; encender tras ADR-0038.
 7. [ ] Pruebas: contrato por evento (campos, `schemaVersion`, sin secretos por reflexión), redacción de `toString`, Modulith `Scenario` para publicación tras commit.

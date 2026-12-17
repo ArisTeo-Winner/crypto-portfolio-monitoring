@@ -4,9 +4,11 @@ import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mx.cryptomonitor.user.api.events.EmailVerifiedEvent;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.domain.exception.EmailVerificationCodeInvalidException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
@@ -29,6 +31,7 @@ public class EmailVerificationService {
   private final EmailVerificationEmailRenderer renderer;
   private final SecureEmailSender emailSender;
   private final AuditLogService auditLogService;
+  private final ApplicationEventPublisher eventPublisher;
 
   /** Emite y envía un código si la cuenta existe, está activa y aún no verifica su correo. */
   public void issueAndSend(UUID userId, String locale) {
@@ -69,6 +72,11 @@ public class EmailVerificationService {
     user.setUpdatedAt(LocalDateTime.now());
     userRepository.save(user);
     auditLogService.log(AuditEventType.EMAIL_VERIFIED, "Email verified", user.getId(), request);
+    eventPublisher.publishEvent(
+        EmailVerifiedEvent.of(
+            user.getId(),
+            ClientContextSummary.resolveLocale(
+                null, request == null ? null : request.getHeader("Accept-Language"))));
   }
 
   private User requireUser(String email) {

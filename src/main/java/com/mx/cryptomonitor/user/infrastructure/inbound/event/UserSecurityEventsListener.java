@@ -3,6 +3,7 @@ package com.mx.cryptomonitor.user.infrastructure.inbound.event;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
+import com.mx.cryptomonitor.user.api.events.EmailVerifiedEvent;
 import com.mx.cryptomonitor.user.api.events.PasswordChangedEvent;
 import com.mx.cryptomonitor.user.api.events.UserRegisteredEvent;
 import com.mx.cryptomonitor.user.application.service.EmailVerificationService;
@@ -27,6 +28,11 @@ public class UserSecurityEventsListener {
     if (event.emailVerificationRequired()) {
       emailVerificationService.issueAndSend(event.userId(), event.locale());
     }
+  }
+
+  @ApplicationModuleListener
+  public void on(EmailVerifiedEvent event) {
+    securityNotificationService.notifyEmailVerified(event);
   }
 
   @ApplicationModuleListener
