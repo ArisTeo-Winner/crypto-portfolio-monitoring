@@ -67,11 +67,7 @@ public class EmailVerificationService {
                       user.getEmail(),
                       user.getFirstName(),
                       issued.code(),
-                      frontendBaseUrl
-                          + "/"
-                          + locale
-                          + "/verify-email?token="
-                          + issued.linkToken(),
+                      frontendBaseUrl + "/" + locale + "/verify-email?token=" + issued.linkToken(),
                       locale,
                       codeStore.ttl().toMinutes()));
             });

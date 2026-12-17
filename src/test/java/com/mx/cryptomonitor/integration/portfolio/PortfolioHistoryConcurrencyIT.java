@@ -43,13 +43,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
-import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
 import com.mx.cryptomonitor.portfolio.application.port.out.MarketPriceHistoryPort;
-import com.mx.cryptomonitor.portfolio.application.service.PortfolioScopeResolver;
 import com.mx.cryptomonitor.portfolio.domain.model.AssetType;
 import com.mx.cryptomonitor.portfolio.domain.model.ChartResolution;
 import com.mx.cryptomonitor.portfolio.domain.model.PricePoint;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
 import com.mx.cryptomonitor.user.domain.model.User;

@@ -34,10 +34,11 @@ import jakarta.servlet.http.HttpServletRequest;
 /**
  * Recuperación de contraseña por correo (ADR-0055).
  *
- * <p>La solicitud nunca revela si el correo existe, ni por la respuesta ni por el tiempo: en el hilo
- * de la petición solo se captura el contexto y se encola una tarea; buscar la cuenta, emitir el
- * token, armar el correo y auditar ocurren en esa tarea, exista o no el correo. Una cuenta creada con Google (sin contraseña) también recibe el enlace y, al
- * usarlo, queda con contraseña además de Google.
+ * <p>La solicitud nunca revela si el correo existe, ni por la respuesta ni por el tiempo: en el
+ * hilo de la petición solo se captura el contexto y se encola una tarea; buscar la cuenta, emitir
+ * el token, armar el correo y auditar ocurren en esa tarea, exista o no el correo. Una cuenta
+ * creada con Google (sin contraseña) también recibe el enlace y, al usarlo, queda con contraseña
+ * además de Google.
  *
  * <p>Al canjear el token se cierran todas las sesiones: quien tuviera la contraseña anterior pierde
  * el acceso.
@@ -177,7 +178,8 @@ public class PasswordRecoveryService {
     user.setUpdatedAt(LocalDateTime.now());
     userRepository.save(user);
     refreshTokenStoreService.revokeAllByUserId(userId);
-    int sessionsClosed = sessionRepository.deactivateAllActiveByUserId(userId, OffsetDateTime.now());
+    int sessionsClosed =
+        sessionRepository.deactivateAllActiveByUserId(userId, OffsetDateTime.now());
     auditLogService.log(
         AuditEventType.PASSWORD_RESET_SUCCESS,
         "Password reset; all sessions closed",

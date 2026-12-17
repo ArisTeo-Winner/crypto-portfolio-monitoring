@@ -55,8 +55,7 @@ public class PasswordRecoveryController {
 
   @Operation(
       summary = "Fijar contraseña nueva con el token",
-      description =
-          "Consume el token, fija la contraseña y cierra todas las sesiones del usuario.")
+      description = "Consume el token, fija la contraseña y cierra todas las sesiones del usuario.")
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "Contraseña actualizada"),
     @ApiResponse(

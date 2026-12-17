@@ -38,7 +38,8 @@ public class EmailVerificationController {
 
   @Operation(
       summary = "Verificar correo con código",
-      description = "Canjea el código de 6 dígitos que llegó por correo. Idempotente si ya verificó.")
+      description =
+          "Canjea el código de 6 dígitos que llegó por correo. Idempotente si ya verificó.")
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "Correo verificado"),
     @ApiResponse(

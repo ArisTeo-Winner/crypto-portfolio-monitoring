@@ -39,8 +39,7 @@ public class PasswordChangedEmailRenderer {
     String account = maskAccount(userId);
     String origin = describeOrigin(english, device, ipMasked);
 
-    String subject =
-        english ? "Your password was changed" : "Se cambió la contraseña de tu cuenta";
+    String subject = english ? "Your password was changed" : "Se cambió la contraseña de tu cuenta";
     String plainName = firstName == null || firstName.isBlank() ? "" : firstName.trim();
     String greeting =
         english

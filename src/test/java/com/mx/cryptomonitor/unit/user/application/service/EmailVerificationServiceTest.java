@@ -16,8 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.mx.cryptomonitor.user.api.events.EmailVerifiedEvent;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
@@ -96,8 +96,7 @@ class EmailVerificationServiceTest {
 
     assertThat(user.isEmailVerified()).isTrue();
     verify(userRepository).save(user);
-    verify(auditLogService)
-        .log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
+    verify(auditLogService).log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
     verify(eventPublisher)
         .publishEvent(
             org.mockito.ArgumentMatchers.<Object>argThat(
@@ -140,10 +139,10 @@ class EmailVerificationServiceTest {
 
     assertThat(user.isEmailVerified()).isTrue();
     verify(userRepository).save(user);
-    verify(auditLogService)
-        .log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
+    verify(auditLogService).log(eq(AuditEventType.EMAIL_VERIFIED), any(), eq(user.getId()), any());
     verify(eventPublisher)
-        .publishEvent(org.mockito.ArgumentMatchers.<Object>argThat(e -> e instanceof EmailVerifiedEvent));
+        .publishEvent(
+            org.mockito.ArgumentMatchers.<Object>argThat(e -> e instanceof EmailVerifiedEvent));
   }
 
   @Test

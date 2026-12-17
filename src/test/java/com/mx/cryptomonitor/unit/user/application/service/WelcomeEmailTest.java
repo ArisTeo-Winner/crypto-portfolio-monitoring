@@ -97,8 +97,7 @@ class WelcomeEmailTest {
     flagIsFree(true);
     doThrow(new IllegalStateException("resend down")).when(emailSender).send(any());
 
-    assertThatThrownBy(
-            () -> service.notifyEmailVerified(EmailVerifiedEvent.of(user.getId(), "es")))
+    assertThatThrownBy(() -> service.notifyEmailVerified(EmailVerifiedEvent.of(user.getId(), "es")))
         .isInstanceOf(IllegalStateException.class);
     verify(redisTemplate).delete("notify:welcome:" + user.getId());
   }

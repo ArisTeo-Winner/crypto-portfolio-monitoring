@@ -14,7 +14,8 @@ class EmailVerifyLinkRateLimiterTest {
 
   @Test
   void hammeringOneTokenIsCutWithoutAffectingOtherTokens() {
-    EmailVerifyLinkRateLimiter limiter = new EmailVerifyLinkRateLimiter(true, 2, 900, 100, 60, () -> now);
+    EmailVerifyLinkRateLimiter limiter =
+        new EmailVerifyLinkRateLimiter(true, 2, 900, 100, 60, () -> now);
 
     limiter.validateOrThrow("token-a");
     limiter.validateOrThrow("token-a");
@@ -25,7 +26,8 @@ class EmailVerifyLinkRateLimiterTest {
 
   @Test
   void theGlobalCapStopsEnumerationAcrossTokens() {
-    EmailVerifyLinkRateLimiter limiter = new EmailVerifyLinkRateLimiter(true, 5, 900, 3, 60, () -> now);
+    EmailVerifyLinkRateLimiter limiter =
+        new EmailVerifyLinkRateLimiter(true, 5, 900, 3, 60, () -> now);
 
     limiter.validateOrThrow("t1");
     limiter.validateOrThrow("t2");
@@ -36,7 +38,8 @@ class EmailVerifyLinkRateLimiterTest {
 
   @Test
   void disabledNeverThrows() {
-    EmailVerifyLinkRateLimiter limiter = new EmailVerifyLinkRateLimiter(false, 1, 900, 1, 60, () -> now);
+    EmailVerifyLinkRateLimiter limiter =
+        new EmailVerifyLinkRateLimiter(false, 1, 900, 1, 60, () -> now);
 
     limiter.validateOrThrow("t");
     assertThatCode(() -> limiter.validateOrThrow("t")).doesNotThrowAnyException();

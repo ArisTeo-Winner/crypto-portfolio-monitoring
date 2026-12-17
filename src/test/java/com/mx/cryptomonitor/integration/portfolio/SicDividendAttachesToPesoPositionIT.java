@@ -19,10 +19,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
-import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.integration.support.InfraIntegrationTest;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.transaction.application.port.in.DividendAccrualUseCase;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;

@@ -77,8 +77,7 @@ class SensitiveRequestToStringRedactionUnitTest {
   void secureEmailToString_mustRedactRecipientAndBody() {
     String link = "https://app.example.com/es/reset-password?token=pwreset-token-value";
     SecureEmail email =
-        new SecureEmail(
-            "leo@example.com", "Asunto", "<a href=\"" + link + "\">x</a>", link + "\n");
+        new SecureEmail("leo@example.com", "Asunto", "<a href=\"" + link + "\">x</a>", link + "\n");
 
     String rendered = email.toString();
 

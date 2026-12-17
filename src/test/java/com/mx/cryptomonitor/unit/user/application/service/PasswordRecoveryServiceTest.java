@@ -164,7 +164,8 @@ class PasswordRecoveryServiceTest {
     ArgumentCaptor<SecureEmail> mail = ArgumentCaptor.forClass(SecureEmail.class);
     verify(mailPort).send(mail.capture());
     assertThat(mail.getValue().subject()).isEqualTo("Restablece tu contraseña");
-    assertThat(mail.getValue().text()).contains("https://app.example.com/es/reset-password?token=t");
+    assertThat(mail.getValue().text())
+        .contains("https://app.example.com/es/reset-password?token=t");
   }
 
   @Test

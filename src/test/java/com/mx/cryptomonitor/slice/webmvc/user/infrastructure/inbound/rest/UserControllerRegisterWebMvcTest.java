@@ -106,7 +106,8 @@ class UserControllerRegisterWebMvcTest {
             null,
             null);
 
-    when(userService.registerUser(any(UserRegistrationRequest.class), anyString())).thenReturn(mockResponse);
+    when(userService.registerUser(any(UserRegistrationRequest.class), anyString()))
+        .thenReturn(mockResponse);
 
     mockMvc
         .perform(

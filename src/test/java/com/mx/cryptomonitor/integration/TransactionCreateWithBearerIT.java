@@ -32,14 +32,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.jayway.jsonpath.JsonPath;
-import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
-import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.asset.application.dto.AssetCatalogDto;
 import com.mx.cryptomonitor.asset.application.port.out.CatalogStorePort;
+import com.mx.cryptomonitor.integration.support.DefaultPortfolioSeeder;
 import com.mx.cryptomonitor.marketdata.application.port.out.AssetPricePort;
 import com.mx.cryptomonitor.marketdata.application.port.out.MarketDataProvider;
 import com.mx.cryptomonitor.portfolio.domain.model.PortfolioEntry;
 import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioEntryRepository;
+import com.mx.cryptomonitor.portfolio.domain.repository.PortfolioRepository;
 import com.mx.cryptomonitor.transaction.domain.model.AssetType;
 import com.mx.cryptomonitor.transaction.domain.model.Transaction;
 import com.mx.cryptomonitor.transaction.domain.repository.TransactionRepository;
@@ -963,7 +963,8 @@ class TransactionCreateWithBearerIT {
 
   private void persistStockTransaction(
       User user, String symbol, String quantity, String pricePerUnit, String transactionDate) {
-    // Overview solo lee filas de portafolios incluidos (ADR-0052); sin portfolioId la fila no se ve.
+    // Overview solo lee filas de portafolios incluidos (ADR-0052); sin portfolioId la fila no se
+    // ve.
     UUID portfolioId =
         DefaultPortfolioSeeder.seed(portfolioRepository, user.getId()).getPortfolioId();
     PortfolioEntry portfolioEntry = new PortfolioEntry();

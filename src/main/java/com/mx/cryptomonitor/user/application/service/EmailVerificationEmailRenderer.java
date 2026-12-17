@@ -61,17 +61,7 @@ public class EmailVerificationEmailRenderer {
             + ignore
             + "</p>";
     String text =
-        greeting
-            + "\n\n"
-            + intro
-            + "\n"
-            + code
-            + "\n\n"
-            + or
-            + "\n"
-            + verifyUrl
-            + "\n\n"
-            + ignore
+        greeting + "\n\n" + intro + "\n" + code + "\n\n" + or + "\n" + verifyUrl + "\n\n" + ignore
             + "\n";
     return new SecureEmail(toEmail, subject, html, text);
   }

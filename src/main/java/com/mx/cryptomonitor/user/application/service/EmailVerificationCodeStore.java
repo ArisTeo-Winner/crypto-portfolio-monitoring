@@ -73,8 +73,7 @@ public class EmailVerificationCodeStore {
     redisTemplate
         .opsForHash()
         .putAll(
-            key,
-            Map.of(HASH_FIELD, hmac(userId, code), ATTEMPTS_FIELD, "0", LINK_FIELD, linkHash));
+            key, Map.of(HASH_FIELD, hmac(userId, code), ATTEMPTS_FIELD, "0", LINK_FIELD, linkHash));
     redisTemplate.expire(key, ttl);
     redisTemplate.opsForValue().set(LINK_KEY_PREFIX + linkHash, userId.toString(), ttl);
     return new Issued(code, linkToken);

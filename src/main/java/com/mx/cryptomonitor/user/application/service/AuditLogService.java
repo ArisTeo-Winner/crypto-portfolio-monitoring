@@ -54,8 +54,8 @@ public class AuditLogService implements RecordAuditEntryUseCase {
 
   /**
    * Variante para trabajo fuera del hilo de la petición: la IP y el User-Agent se capturan antes
-   * con {@link #extractClientIp} y el encabezado, porque el {@link HttpServletRequest} se recicla al
-   * responder.
+   * con {@link #extractClientIp} y el encabezado, porque el {@link HttpServletRequest} se recicla
+   * al responder.
    */
   public void log(
       AuditEventType eventType,

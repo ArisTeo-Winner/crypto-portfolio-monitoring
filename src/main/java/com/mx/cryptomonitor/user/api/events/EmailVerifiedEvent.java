@@ -16,7 +16,6 @@ public record EmailVerifiedEvent(
   public static final int SCHEMA_VERSION = 1;
 
   public static EmailVerifiedEvent of(UUID userId, String locale) {
-    return new EmailVerifiedEvent(
-        UUID.randomUUID(), SCHEMA_VERSION, Instant.now(), userId, locale);
+    return new EmailVerifiedEvent(UUID.randomUUID(), SCHEMA_VERSION, Instant.now(), userId, locale);
   }
 }

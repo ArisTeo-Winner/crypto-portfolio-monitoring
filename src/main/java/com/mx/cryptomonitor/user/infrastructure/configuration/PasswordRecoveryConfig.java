@@ -12,9 +12,9 @@ public class PasswordRecoveryConfig {
 
   /**
    * Executor exclusivo de las solicitudes de recuperación (ADR-0055): cada tarea busca la cuenta,
-   * emite el token y envía el correo en el mismo hilo, sin encolar una segunda tarea. No lo comparte
-   * nadie más. Si la cola se llena se descarta la solicitud (igual exista o no el correo); la
-   * protegen el límite por IP y el de correo destino.
+   * emite el token y envía el correo en el mismo hilo, sin encolar una segunda tarea. No lo
+   * comparte nadie más. Si la cola se llena se descarta la solicitud (igual exista o no el correo);
+   * la protegen el límite por IP y el de correo destino.
    */
   @Bean(name = "passwordResetRequestExecutor")
   public ThreadPoolTaskExecutor passwordResetRequestExecutor() {
@@ -24,8 +24,7 @@ public class PasswordRecoveryConfig {
     executor.setQueueCapacity(1000);
     executor.setThreadNamePrefix("password-reset-request-");
     executor.setRejectedExecutionHandler(
-        (task, pool) ->
-            log.warn("Cola de solicitudes de recuperación llena; se descarta una"));
+        (task, pool) -> log.warn("Cola de solicitudes de recuperación llena; se descarta una"));
     executor.initialize();
     return executor;
   }

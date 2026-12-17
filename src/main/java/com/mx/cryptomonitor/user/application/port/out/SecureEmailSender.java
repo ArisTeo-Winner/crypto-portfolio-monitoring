@@ -18,7 +18,9 @@ public interface SecureEmailSender {
 
     @Override
     public String toString() {
-      return "SecureEmail[to=<redacted>, subject=" + subject + ", html=<redacted>, text=<redacted>]";
+      return "SecureEmail[to=<redacted>, subject="
+          + subject
+          + ", html=<redacted>, text=<redacted>]";
     }
   }
 }

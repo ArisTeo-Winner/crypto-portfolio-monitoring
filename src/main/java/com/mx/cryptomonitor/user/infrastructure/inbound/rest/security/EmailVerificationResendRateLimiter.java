@@ -26,8 +26,7 @@ public class EmailVerificationResendRateLimiter extends AbstractRequestRateLimit
       HttpRequestClientKeyResolver clientKeyResolver,
       @Value("${security.email-verify-resend-rate-limit.enabled:true}") boolean enabled,
       @Value("${security.email-verify-resend-rate-limit.max-attempts:3}") int maxAttempts,
-      @Value("${security.email-verify-resend-rate-limit.window-seconds:3600}")
-          long windowSeconds) {
+      @Value("${security.email-verify-resend-rate-limit.window-seconds:3600}") long windowSeconds) {
     super(NAMESPACE, enabled, maxAttempts, windowSeconds, null, rateLimitStore, clientKeyResolver);
     validateConfig(maxAttempts, windowSeconds);
   }

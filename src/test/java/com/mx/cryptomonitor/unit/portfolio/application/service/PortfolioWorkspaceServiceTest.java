@@ -251,8 +251,7 @@ class PortfolioWorkspaceServiceTest {
         .thenReturn(Optional.empty());
     when(portfolioRepository.countActiveByUser(userId)).thenReturn(0L, 1L);
     when(portfolioRepository.existsActiveName(userId, "Acciones", null)).thenReturn(false);
-    when(portfolioRepository.findActiveByUser(userId))
-        .thenReturn(List.of(), List.of(winner));
+    when(portfolioRepository.findActiveByUser(userId)).thenReturn(List.of(), List.of(winner));
     when(portfolioRepository.saveAndFlush(any(Portfolio.class)))
         .thenThrow(uniqueViolation("uq_portfolios_active_user_default"))
         .thenAnswer(inv -> inv.getArgument(0));
@@ -267,7 +266,9 @@ class PortfolioWorkspaceServiceTest {
     assertThat(created.sortOrder()).isEqualTo(1);
     ArgumentCaptor<Portfolio> attempts = ArgumentCaptor.forClass(Portfolio.class);
     verify(portfolioRepository, times(2)).saveAndFlush(attempts.capture());
-    assertThat(attempts.getAllValues()).extracting(Portfolio::isDefault).containsExactly(true, false);
+    assertThat(attempts.getAllValues())
+        .extracting(Portfolio::isDefault)
+        .containsExactly(true, false);
     // El primer intento se revierte completo (su llave de idempotencia no queda guardada).
     verify(transactionManager, times(1)).rollback(any());
     verify(idempotencyRepository, times(1)).save(any(PortfolioIdempotencyRecord.class));
