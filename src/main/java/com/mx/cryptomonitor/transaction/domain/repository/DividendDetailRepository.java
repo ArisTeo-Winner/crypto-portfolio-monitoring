@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -67,4 +68,11 @@ public interface DividendDetailRepository extends JpaRepository<DividendDetail, 
           + " AND d.origin = com.mx.cryptomonitor.transaction.domain.model.DividendOrigin.ACCRUED")
   List<DividendDetail> findAccruedByUserAndSymbol(
       @Param("userId") UUID userId, @Param("symbol") String symbol);
+
+  /** ADR-0058 D4: borrado de cuenta. */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "delete from DividendDetail d where d.transaction.transactionId in"
+          + " (select t.transactionId from Transaction t where t.user.id = :userId)")
+  int deleteAllByUserId(@Param("userId") UUID userId);
 }

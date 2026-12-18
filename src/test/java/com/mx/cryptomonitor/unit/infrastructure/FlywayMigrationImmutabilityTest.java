@@ -107,7 +107,9 @@ class FlywayMigrationImmutabilityTest {
           Map.entry("V2026_12_13_01__audit_password_reset_events.sql", 3841837903L),
           Map.entry("V2026_12_16_01__terminology_pnl_neutral_labels.sql", 3092651111L),
           Map.entry("V2026_12_16_02__user_email_verified_and_audit_events.sql", 821230488L),
-          Map.entry("V2026_12_16_03__terminology_pnl_alltime_short_label.sql", 3827694355L));
+          Map.entry("V2026_12_16_03__terminology_pnl_alltime_short_label.sql", 3827694355L),
+          Map.entry("V2026_12_18_01__account_deletion.sql", 1715906112L),
+          Map.entry("V2026_12_18_02__account_erasure_saga.sql", 4059334868L));
 
   @Test
   void no_versioned_migration_file_must_be_modified_after_registration() throws IOException {

@@ -59,4 +59,9 @@ public interface PortfolioEntryRepository extends JpaRepository<PortfolioEntry, 
       @Param("compositeFigi") String compositeFigi,
       @Param("mic") String mic,
       @Param("quoteCurrency") String quoteCurrency);
+
+  /** ADR-0058 D4: borrado de cuenta. */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from PortfolioEntry e where e.userId = :userId")
+  int deleteAllByUserId(@Param("userId") UUID userId);
 }

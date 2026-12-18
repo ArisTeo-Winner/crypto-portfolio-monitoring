@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.mx.cryptomonitor.shared.infrastructure.problem.ApiProblemDetailsFactory;
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionPendingException;
 import com.mx.cryptomonitor.user.domain.exception.AuthenticationException;
 import com.mx.cryptomonitor.user.domain.exception.InvalidTokenException;
 import com.mx.cryptomonitor.user.domain.exception.SessionNotFoundException;
@@ -38,6 +39,20 @@ public class AuthExceptionHandler {
             null);
 
     return ApiProblemDetailsFactory.toRateLimitedResponse(problem, ex.getRetryAfterSeconds());
+  }
+
+  @ExceptionHandler(AccountDeletionPendingException.class)
+  public ResponseEntity<ProblemDetail> handleAccountDeletionPending(HttpServletRequest request) {
+    ProblemDetail problem =
+        ApiProblemDetailsFactory.create(
+            HttpStatus.FORBIDDEN,
+            "account-deletion-pending",
+            "Account Deletion Pending",
+            "This account is scheduled for deletion. Check your email to cancel it.",
+            request,
+            "ACCOUNT_DELETION_PENDING",
+            null);
+    return ApiProblemDetailsFactory.toProblemResponse(problem);
   }
 
   @ExceptionHandler({

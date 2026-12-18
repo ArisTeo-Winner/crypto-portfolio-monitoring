@@ -54,6 +54,7 @@ export function Layout({ locale, preview, strings, children }: LayoutProps) {
 
 export const palette = {
   primary: "#2563eb",
+  danger: "#dc2626",
   text: "#0f172a",
   muted: "#64748b",
   border: "#e2e8f0",

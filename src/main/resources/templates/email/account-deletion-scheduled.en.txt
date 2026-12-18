@@ -1,0 +1,14 @@
+Your account is scheduled for deletion
+
+You confirmed deleting your account. We closed all your sessions, and you won't be able to sign in while the request is active.
+
+We will delete your account on {{scheduledForLocal}} ({{scheduledForUtc}}).
+
+Your portfolios, transactions, imports, notifications and calculations will be permanently erased. This cannot be undone after that date.
+
+Wasn't you, or changed your mind? You can cancel until that date:
+It wasn't me / Cancel deletion: {{cancelUrl}}
+
+--
+We will never ask for your password or codes by email, phone or social media.
+You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.

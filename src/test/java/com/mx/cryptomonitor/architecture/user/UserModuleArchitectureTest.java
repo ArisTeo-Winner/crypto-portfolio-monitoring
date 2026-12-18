@@ -83,6 +83,8 @@ class UserModuleArchitectureTest {
           .that()
           .resideOutsideOfPackages(
               "..user.application.service..",
+              // ADR-0058 D6: almacén del reto de eliminación de cuenta.
+              "..user.infrastructure.outbound.redis..",
               "..shared.infrastructure.security.ratelimit..",
               "..portfolio.infrastructure.outbound.redis..",
               "..marketdata.infrastructure.outbound..",
@@ -147,6 +149,9 @@ class UserModuleArchitectureTest {
           .haveSimpleNameEndingWith("Request")
           .and()
           .resideInAPackage("..user..")
+          .and()
+          // ADR-0058: AccountDeletionRequest es el agregado (solicitud ARCO), no un DTO.
+          .resideOutsideOfPackage("..user.domain..")
           .should()
           .resideInAnyPackage("..user.application.dto.request..");
 

@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
+import com.mx.cryptomonitor.user.application.dto.request.AccountDeletionTokenRequest;
+import com.mx.cryptomonitor.user.application.dto.request.ConfirmAccountDeletionCodeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.ForgotPasswordRequest;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.ResetPasswordRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
+import com.mx.cryptomonitor.user.application.port.out.AccountDeletionChallengeStore;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender.SecureEmail;
 
 class SensitiveRequestToStringRedactionUnitTest {
@@ -84,5 +87,18 @@ class SensitiveRequestToStringRedactionUnitTest {
     assertThat(rendered).doesNotContain("leo@example.com");
     assertThat(rendered).doesNotContain("pwreset-token-value");
     assertThat(rendered).contains("<redacted>");
+  }
+
+  @Test
+  void accountDeletionSecretsToString_mustBeRedacted() {
+    String code = new ConfirmAccountDeletionCodeRequest("482913").toString();
+    String token =
+        new AccountDeletionTokenRequest("acctdel-token-value-0123456789abcdefghijklmn").toString();
+    String issued =
+        new AccountDeletionChallengeStore.Issued("482913", "acctdel-link-value", null).toString();
+
+    assertThat(code).doesNotContain("482913").contains("<redacted>");
+    assertThat(token).doesNotContain("acctdel-token-value").contains("<redacted>");
+    assertThat(issued).doesNotContain("482913").doesNotContain("acctdel-link-value");
   }
 }

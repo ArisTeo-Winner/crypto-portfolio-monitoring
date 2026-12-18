@@ -1,0 +1,15 @@
+Confirma la eliminación de tu cuenta
+
+Recibimos una solicitud para eliminar tu cuenta. Para confirmarla, escribe este código en la pantalla donde lo pediste:
+
+{{code}}
+
+El código vence en {{expiresInMinutes}} minutos y solo se puede usar una vez.
+
+Confirmar eliminación: {{confirmUrl}}
+
+Si no fuiste tú, no hagas nada: tu cuenta sigue activa. Te recomendamos cambiar tu contraseña.
+
+--
+Nunca te pediremos tu contraseña ni códigos por correo, teléfono o redes sociales.
+Recibiste este correo porque tienes una cuenta en Crypto Portfolio Monitor. Es un mensaje de servicio: no incluye publicidad.

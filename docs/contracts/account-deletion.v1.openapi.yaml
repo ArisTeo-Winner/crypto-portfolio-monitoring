@@ -1,0 +1,397 @@
+openapi: 3.1.0
+info:
+  title: Account Deletion API — eliminación de cuenta (ADR-0058)
+  version: 1.0.0
+  description: >
+    Flujo de eliminación de cuenta en tres pasos con tres correos (ADR-0058 D2):
+    pedir (C1 con código y enlace), confirmar (pasa a gracia y llega C2 con un
+    enlace para cancelar) y borrado automático al vencer la gracia (C3).
+
+
+    Estados de la solicitud (`AccountDeletionStatus`):
+    `CHALLENGE_SENT` → `DELETION_PENDING` → `ERASING` → `ERASED`, con
+    `CANCELLED` desde `DELETION_PENDING`. `CHALLENGE_SENT` expira solo
+    (15 min) si no se confirma.
+
+
+    Reglas para el frontend:
+
+    - Decidir siempre por `status` HTTP + `errorCode`; el `detail` es
+      genérico y puede cambiar.
+
+    - La frase de confirmación se valida también en el backend; usar la del
+      locale: es `ELIMINAR MI CUENTA`, en `DELETE MY ACCOUNT` (exacta,
+      mayúsculas, sin espacios extra).
+
+    - Tras `confirm` o `confirm-link` exitoso, **todas** las sesiones del
+      usuario quedan revocadas: borrar tokens/cookies (incluido el BFF) y
+      llevar a una pantalla pública que muestre `scheduledFor`.
+
+    - Las páginas `/{locale}/account/delete/confirm?token=` y
+      `/{locale}/account/delete/cancel?token=` NO llaman al backend al cargar:
+      solo al hacer clic (los antivirus de correo abren los enlaces).
+
+    - Nunca registrar ni enviar a analítica el código ni los tokens.
+
+    - Todos los errores son RFC 9457 (`application/problem+json`).
+servers:
+  - url: /api/v1
+
+tags:
+  - name: account-deletion
+    description: Solicitud, confirmación, reenvío y cancelación
+
+paths:
+  /me/account/deletion:
+    post:
+      tags: [account-deletion]
+      operationId: requestAccountDeletion
+      summary: Paso 1 — pedir la eliminación y enviar el código (C1)
+      description: >
+        Requiere `ROLE_USER` y correo verificado. Valida la frase, invalida
+        cualquier reto anterior y envía al correo verificado un código de 6
+        dígitos y un enlace (válidos 15 min, 5 intentos). Idempotente en
+        efecto: repetirlo reemplaza el reto vigente (cuenta contra el límite).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestDeletionRequest' }
+            examples:
+              es:
+                value: { confirmation: ELIMINAR MI CUENTA, locale: es }
+              en:
+                value: { confirmation: DELETE MY ACCOUNT, locale: en }
+      responses:
+        '202':
+          description: Reto enviado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChallengeSentResponse' }
+        '400':
+          description: >
+            `ACCOUNT_DELETION_CONFIRMATION_MISMATCH` (frase incorrecta) o
+            `VALIDATION_FAILED` (locale inválido, cuerpo mal formado).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            `EMAIL_NOT_VERIFIED` (verificar el correo primero) o
+            `ACCOUNT_DELETION_INVALID_STATE` (ya hay una solicitud en gracia o
+            en borrado).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    get:
+      tags: [account-deletion]
+      operationId: getAccountDeletionStatus
+      summary: Estado de la solicitud en curso, si existe
+      description: >
+        Útil para retomar la pantalla del código (p. ej. tras recargar).
+        Solo puede devolver `CHALLENGE_SENT`: en `DELETION_PENDING` las
+        sesiones ya están revocadas.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Hay un reto vigente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChallengeSentResponse' }
+        '204':
+          description: No hay solicitud en curso.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/account/deletion/resend:
+    post:
+      tags: [account-deletion]
+      operationId: resendAccountDeletionChallenge
+      summary: Reenviar C1 (reemplaza código y enlace vigentes)
+      description: >
+        Espera mínima 60 s, creciente; máximo 3 reenvíos por solicitud. Antes
+        de tiempo responde 429 con `Retry-After`.
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Reto reenviado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChallengeSentResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: '`ACCOUNT_DELETION_NO_ACTIVE_CHALLENGE` (no hay reto o expiró: volver al paso 1).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /me/account/deletion/confirm:
+    post:
+      tags: [account-deletion]
+      operationId: confirmAccountDeletion
+      summary: Paso 2 — confirmar con el código (inicia la gracia y envía C2)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmWithCodeRequest' }
+      responses:
+        '202':
+          description: >
+            Solicitud en gracia. Todas las sesiones quedan revocadas; el token
+            usado en esta llamada ya no sirve.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletionScheduledResponse' }
+        '400':
+          description: >
+            `ACCOUNT_DELETION_CODE_INVALID`: código incorrecto, vencido o
+            agotado (un solo error). `attemptsRemaining` en `errors` cuando
+            aplica; con 0 hay que volver al paso 1.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                title: Bad Request
+                status: 400
+                errorCode: ACCOUNT_DELETION_CODE_INVALID
+                errors: ['attemptsRemaining=3']
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: '`ACCOUNT_DELETION_NO_ACTIVE_CHALLENGE`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/account-deletion/confirm-link:
+    post:
+      tags: [account-deletion]
+      operationId: confirmAccountDeletionByLink
+      summary: Paso 2 alterno — confirmar con el botón de C1 (público)
+      description: >
+        Sin sesión: el enlace puede abrirse en otro dispositivo. Mismo efecto
+        que `confirm`. Nunca emite sesión ni revela si la cuenta existe.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '202':
+          description: Solicitud en gracia.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletionScheduledResponse' }
+        '400':
+          description: '`ACCOUNT_DELETION_LINK_INVALID` (inexistente, vencido, usado o reemplazado).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/account-deletion/cancel:
+    post:
+      tags: [account-deletion]
+      operationId: cancelAccountDeletion
+      summary: Cancelar durante la gracia con el botón de C2 (público)
+      description: >
+        Válido hasta `scheduledFor`, un solo uso. La cuenta vuelve a `ACTIVE`;
+        no inicia sesión (entrar después con contraseña o Google). El usuario
+        recibe un aviso de cancelación.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '204':
+          description: Eliminación cancelada.
+        '400':
+          description: >
+            `ACCOUNT_DELETION_CANCEL_LINK_INVALID`: inexistente, vencido,
+            usado o la cuenta ya está en borrado (un solo error).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /users/me:
+    delete:
+      tags: [account-deletion]
+      operationId: deleteMeLegacy
+      deprecated: true
+      summary: Obsoleto — ya no borra
+      description: >
+        ADR-0058 F3. Responde siempre 409
+        `ACCOUNT_DELETION_REQUIRES_VERIFICATION` con encabezados `Deprecation:
+        true` y `Link: </api/v1/me/account/deletion>; rel="successor-version"`.
+        Se retirará cuando el frontend migre.
+      security:
+        - bearerAuth: []
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: Usar el flujo nuevo.
+          headers:
+            Deprecation: { schema: { type: string, const: 'true' } }
+            Link: { schema: { type: string } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # Efecto en el login (referencia; el endpoint vive en otro contrato)
+  /auth/login:
+    post:
+      tags: [account-deletion]
+      operationId: loginDuringDeletionPending
+      summary: Referencia — login con cuenta en gracia o borrada
+      description: >
+        Solo documenta lo que cambia: con la cuenta en `DELETION_PENDING`
+        responde 403 `ACCOUNT_DELETION_PENDING` (mostrar "Tu cuenta está
+        programada para eliminarse; revisa tu correo para cancelar"). Una
+        cuenta `ERASED` responde igual que credenciales inválidas.
+      security: []
+      responses:
+        '403':
+          description: '`ACCOUNT_DELETION_PENDING`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Unauthorized:
+      description: Sin token, token inválido/expirado o sesión revocada.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Token sin `ROLE_USER`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: >
+        Límite excedido (por usuario o por token, nunca por IP). Respetar
+        `Retry-After`. errorCode `ACCOUNT_DELETION_RATE_LIMIT_EXCEEDED`.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Locale:
+      type: string
+      enum: [es, en]
+
+    RequestDeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmation, locale]
+      properties:
+        confirmation:
+          type: string
+          maxLength: 64
+          description: Frase exacta del locale.
+        locale: { $ref: '#/components/schemas/Locale' }
+
+    ConfirmWithCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          writeOnly: true
+
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Base64 URL sin relleno, 43 caracteres (32 bytes).
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          writeOnly: true
+
+    ChallengeSentResponse:
+      type: object
+      required: [status, maskedEmail, expiresInSeconds, resendAvailableInSeconds, resendsRemaining]
+      properties:
+        status:
+          type: string
+          const: CHALLENGE_SENT
+        maskedEmail:
+          type: string
+          description: Primer y últimos 2 caracteres del usuario + dominio.
+          examples: ['p***rt@gmail.com']
+        expiresInSeconds: { type: integer, examples: [900] }
+        resendAvailableInSeconds: { type: integer, examples: [60] }
+        resendsRemaining: { type: integer, minimum: 0, maximum: 3 }
+
+    DeletionScheduledResponse:
+      type: object
+      required: [status, scheduledFor]
+      properties:
+        status:
+          type: string
+          const: DELETION_PENDING
+        scheduledFor:
+          type: string
+          format: date-time
+          description: Instante UTC en que empieza el borrado; mostrarlo en la zona local.
+        gracePeriodDays: { type: integer, examples: [14] }
+
+    Problem:
+      type: object
+      description: RFC 9457 con las extensiones del proyecto.
+      required: [title, status, errorCode]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri }
+        timestamp: { type: string, format: date-time }
+        errorCode:
+          type: string
+          enum:
+            - ACCOUNT_DELETION_CONFIRMATION_MISMATCH
+            - ACCOUNT_DELETION_CODE_INVALID
+            - ACCOUNT_DELETION_LINK_INVALID
+            - ACCOUNT_DELETION_CANCEL_LINK_INVALID
+            - ACCOUNT_DELETION_NO_ACTIVE_CHALLENGE
+            - ACCOUNT_DELETION_INVALID_STATE
+            - ACCOUNT_DELETION_PENDING
+            - ACCOUNT_DELETION_REQUIRES_VERIFICATION
+            - ACCOUNT_DELETION_RATE_LIMIT_EXCEEDED
+            - EMAIL_NOT_VERIFIED
+            - VALIDATION_FAILED
+            - UNAUTHORIZED
+            - FORBIDDEN
+        traceId: { type: string }
+        errors:
+          type: array
+          items: { type: string }

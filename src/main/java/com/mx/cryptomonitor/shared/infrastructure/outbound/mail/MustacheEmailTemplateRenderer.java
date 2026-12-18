@@ -42,8 +42,7 @@ public class MustacheEmailTemplateRenderer implements EmailTemplateRenderer {
       new EnumMap<>(EmailTemplate.class);
 
   public MustacheEmailTemplateRenderer() {
-    Mustache.Compiler htmlCompiler =
-        Mustache.compiler().escapeHTML(true).emptyStringIsFalse(true);
+    Mustache.Compiler htmlCompiler = Mustache.compiler().escapeHTML(true).emptyStringIsFalse(true);
     Mustache.Compiler plainCompiler =
         Mustache.compiler().escapeHTML(false).emptyStringIsFalse(true);
     for (EmailTemplate template : EmailTemplate.values()) {
@@ -57,11 +56,11 @@ public class MustacheEmailTemplateRenderer implements EmailTemplateRenderer {
         verify(base + ".html", html, template, used);
         verify(base + ".txt", text, template, used);
         if (!placeholders(subject).isEmpty()) {
-          throw new IllegalStateException(base + ".subject no puede llevar variables (ADR-0059 S6)");
+          throw new IllegalStateException(
+              base + ".subject no puede llevar variables (ADR-0059 S6)");
         }
         byLocale.put(
-            locale,
-            new Compiled(subject, htmlCompiler.compile(html), plainCompiler.compile(text)));
+            locale, new Compiled(subject, htmlCompiler.compile(html), plainCompiler.compile(text)));
       }
       if (!used.equals(template.variables())) {
         throw new IllegalStateException(
@@ -128,7 +127,8 @@ public class MustacheEmailTemplateRenderer implements EmailTemplateRenderer {
     }
   }
 
-  private static void verify(String file, String content, EmailTemplate template, Set<String> used) {
+  private static void verify(
+      String file, String content, EmailTemplate template, Set<String> used) {
     if (UNESCAPED.matcher(content).find()) {
       throw new IllegalStateException(file + ": {{{ }}} y {{& }} están prohibidos (ADR-0059 S1)");
     }

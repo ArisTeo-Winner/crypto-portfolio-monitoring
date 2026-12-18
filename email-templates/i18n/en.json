@@ -12,5 +12,42 @@
     "body": "Your email is verified and your account is active. You now have access to every feature.",
     "cta": "Go to my portfolio",
     "fallbackLink": "If the button does not work, copy and paste this link into your browser:"
+  },
+  "accountDeletionCode": {
+    "subject": "Code to delete your account",
+    "preview": "Use this code to confirm deleting your account.",
+    "heading": "Confirm deleting your account",
+    "body": "We received a request to delete your account. To confirm it, enter this code on the screen where you requested it:",
+    "expires": "The code expires in {{expiresInMinutes}} minutes and can be used only once.",
+    "orButton": "Or confirm with this button:",
+    "cta": "Confirm deletion",
+    "notYou": "If this wasn't you, do nothing: your account stays active. We recommend changing your password.",
+    "fallbackLink": "If the button does not work, copy and paste this link into your browser:"
+  },
+  "accountDeletionScheduled": {
+    "subject": "We received your deletion request",
+    "preview": "Your account will be deleted on the date shown. You can still cancel.",
+    "heading": "Your account is scheduled for deletion",
+    "body": "You confirmed deleting your account. We closed all your sessions, and you won't be able to sign in while the request is active.",
+    "when": "We will delete your account on {{scheduledForLocal}} ({{scheduledForUtc}}).",
+    "what": "Your portfolios, transactions, imports, notifications and calculations will be permanently erased. This cannot be undone after that date.",
+    "notYou": "Wasn't you, or changed your mind? You can cancel until that date:",
+    "cta": "It wasn't me / Cancel deletion",
+    "fallbackLink": "If the button does not work, copy and paste this link into your browser:"
+  },
+  "accountDeletionCancelled": {
+    "subject": "You cancelled your account deletion",
+    "preview": "Your account is still active.",
+    "heading": "Your account is still active",
+    "body": "You cancelled deleting your account. We won't erase anything, and you can sign in as usual.",
+    "notYou": "If this wasn't you, change your password: someone with access to your email cancelled the request."
+  },
+  "accountDeleted": {
+    "subject": "Your account was deleted",
+    "preview": "We deleted your account and your data.",
+    "heading": "Your account was deleted",
+    "body": "The grace period ended and we deleted your account along with your portfolios, transactions, imports and calculations. You can no longer sign in with this email.",
+    "retention": "We keep only a security record without your personal data, as our privacy policy requires. Backups expire on their own within 30 days.",
+    "comeBack": "If you want to come back, you can create a new account at any time."
   }
 }

@@ -115,6 +115,8 @@ public class SecurityConfig {
                       "/api/v1/auth/password/forgot",
                       "/api/v1/auth/password/reset",
                       "/api/v1/auth/email/verify-link",
+                      "/api/v1/auth/account-deletion/confirm-link",
+                      "/api/v1/auth/account-deletion/cancel",
                       "/api/v1/marketdata/stock",
                       "/api/v1/marketdata/**",
                       "/api/v1/marketdata/stock/historical/{symbol}/{date}",
@@ -161,6 +163,7 @@ public class SecurityConfig {
               authorizeRequests.requestMatchers("/api/v1/me/dividends/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/sessions/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/email/**").hasRole("USER");
+              authorizeRequests.requestMatchers("/api/v1/me/account/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/me/broker/**").hasRole("USER");
               authorizeRequests.requestMatchers("/api/v1/portfolio/cetes/**").hasRole("USER");
               authorizeRequests

@@ -1,5 +1,6 @@
 package com.mx.cryptomonitor.user.domain.model;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -87,6 +88,12 @@ public class User {
   @Column(name = "email_verified", nullable = false)
   private boolean emailVerified = false;
 
+  // ADR-0058 D1: la cuenta en gracia o en borrado no puede iniciar sesión.
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "status", nullable = false, length = 20)
+  private UserStatus status = UserStatus.ACTIVE;
+
   @Builder.Default
   @Column(name = "created_at", nullable = false, updatable = false)
   private LocalDateTime createdAt = LocalDateTime.now();
@@ -96,6 +103,10 @@ public class User {
   private LocalDateTime updatedAt = LocalDateTime.now();
 
   private LocalDateTime lastLogin;
+
+  // ADR-0058 D4: fecha de la lápida; la fila nunca se borra.
+  @Column(name = "erased_at")
+  private Instant erasedAt;
 
   @ManyToMany(fetch = FetchType.EAGER)
   @JoinTable(
@@ -153,5 +164,36 @@ public class User {
       return roles.remove(role);
     }
     return false;
+  }
+
+  /**
+   * Deja la lápida sin datos personales (ADR-0058 D4 paso 4). Usuario y correo quedan únicos y no
+   * enrutables para que los índices únicos no choquen y nadie pueda volver a usarlos.
+   */
+  public void anonymize(Instant now) {
+    username = "deleted-" + id;
+    email = "deleted+" + id + "@invalid";
+    passwordHash = null;
+    firstName = null;
+    lastName = null;
+    phoneNumber = null;
+    address = null;
+    city = null;
+    state = null;
+    postalCode = null;
+    country = null;
+    dateOfBirth = null;
+    profilePicture = null;
+    bio = null;
+    lastActivePortfolioId = null;
+    lastLogin = null;
+    emailVerified = false;
+    active = false;
+    status = UserStatus.ERASED;
+    erasedAt = now;
+    updatedAt = LocalDateTime.now();
+    if (roles != null) {
+      roles.clear();
+    }
   }
 }

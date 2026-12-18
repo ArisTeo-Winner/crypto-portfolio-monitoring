@@ -67,6 +67,11 @@ public class PortfolioHistoryRedisAdapter implements PortfolioHistoryStorePort {
     }
   }
 
+  @Override
+  public void deleteEquityHistory(UUID userId) {
+    redisTemplate.delete(key(userId));
+  }
+
   private String key(UUID userId) {
     return KEY_PREFIX + userId;
   }

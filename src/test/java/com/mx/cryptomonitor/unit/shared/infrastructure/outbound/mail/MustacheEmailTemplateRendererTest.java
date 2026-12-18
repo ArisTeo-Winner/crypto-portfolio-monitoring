@@ -96,8 +96,7 @@ class MustacheEmailTemplateRendererTest {
   @ParameterizedTest
   @ValueSource(strings = {"http://localhost:3000/es/dashboard", "http://127.0.0.1/es/dashboard"})
   void acceptsPlainHttpOnlyForLocalDevelopment(String url) {
-    assertThat(renderer.render(EmailTemplate.WELCOME, "es", vars("Ana", url)).html())
-        .contains(url);
+    assertThat(renderer.render(EmailTemplate.WELCOME, "es", vars("Ana", url)).html()).contains(url);
   }
 
   @Test

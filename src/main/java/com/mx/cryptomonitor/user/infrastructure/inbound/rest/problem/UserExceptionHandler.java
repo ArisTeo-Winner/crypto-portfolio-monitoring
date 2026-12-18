@@ -17,6 +17,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionBlockedException;
 import com.mx.cryptomonitor.user.domain.exception.AuthenticationException;
 import com.mx.cryptomonitor.user.domain.exception.InvalidTokenException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyEmailVerifyRequestsException;
@@ -102,6 +103,22 @@ public class UserExceptionHandler {
             safeMessage(ex, "The request is malformed or contains invalid parameters."),
             request,
             "BAD_REQUEST",
+            List.of());
+    return toProblemResponse(problem);
+  }
+
+  @ExceptionHandler(AccountDeletionBlockedException.class)
+  public ResponseEntity<ProblemDetail> handleAccountDeletionBlocked(
+      AccountDeletionBlockedException ex, HttpServletRequest request) {
+    log.warn("Account deletion blocked by referencing data at {}", request.getRequestURI());
+    ProblemDetail problem =
+        UserProblemDetailsFactory.create(
+            HttpStatus.CONFLICT,
+            "account-deletion-blocked",
+            "Conflict",
+            "The account cannot be deleted right now. Please try again later or contact support.",
+            request,
+            "ACCOUNT_DELETION_BLOCKED",
             List.of());
     return toProblemResponse(problem);
   }

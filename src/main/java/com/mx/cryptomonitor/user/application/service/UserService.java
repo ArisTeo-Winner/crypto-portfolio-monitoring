@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import com.mx.cryptomonitor.user.api.events.UserRegisteredEvent;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
 import com.mx.cryptomonitor.user.application.mapper.UserMapper;
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionBlockedException;
 import com.mx.cryptomonitor.user.domain.exception.UserRegistrationConflictException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
 import com.mx.cryptomonitor.user.domain.model.Role;
@@ -69,10 +71,7 @@ public class UserService {
       throw new IllegalArgumentException("El usuario con ID " + id + " no existe.");
     }
 
-    sessionRepository.deleteAllByUserId(id);
-    refreshTokenStoreService.revokeAllByUserId(id);
-    auditLogService.detachUserFromAuditLogs(id);
-    userRepository.deleteById(id);
+    deleteAccountRows(id);
     logger.info("User with ID {} deleted successfully", id);
   }
 
@@ -270,10 +269,24 @@ public class UserService {
         userRepository
             .findByEmailIgnoreCase(normalizeEmail(email))
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
-    sessionRepository.deleteAllByUserId(user.getId());
-    refreshTokenStoreService.revokeAllByUserId(user.getId());
-    auditLogService.detachUserFromAuditLogs(user.getId());
-    userRepository.deleteById(user.getId());
+    deleteAccountRows(user.getId());
+  }
+
+  /**
+   * El flush fuerza aquí la revisión de las FK: si otra tabla todavía referencia al usuario, la
+   * transacción se revierte entera y los refresh tokens (Redis, fuera de la transacción) siguen
+   * vigentes, en lugar de dejar la cuenta viva pero sin sesiones.
+   */
+  private void deleteAccountRows(UUID userId) {
+    sessionRepository.deleteAllByUserId(userId);
+    auditLogService.detachUserFromAuditLogs(userId);
+    try {
+      userRepository.deleteById(userId);
+      userRepository.flush();
+    } catch (DataIntegrityViolationException ex) {
+      throw new AccountDeletionBlockedException(ex);
+    }
+    refreshTokenStoreService.revokeAllByUserId(userId);
   }
 
   @Transactional

@@ -1,0 +1,14 @@
+Tu cuenta está programada para eliminarse
+
+Confirmaste la eliminación de tu cuenta. Cerramos todas tus sesiones y no podrás iniciar sesión mientras la solicitud esté vigente.
+
+Eliminaremos tu cuenta el {{scheduledForLocal}} ({{scheduledForUtc}}).
+
+Se borrarán de forma permanente tus portafolios, transacciones, importaciones, notificaciones y cálculos. Esta acción no se puede deshacer después de esa fecha.
+
+¿No fuiste tú o cambiaste de opinión? Puedes cancelar hasta esa fecha:
+No fui yo / Cancelar eliminación: {{cancelUrl}}
+
+--
+Nunca te pediremos tu contraseña ni códigos por correo, teléfono o redes sociales.
+Recibiste este correo porque tienes una cuenta en Crypto Portfolio Monitor. Es un mensaje de servicio: no incluye publicidad.

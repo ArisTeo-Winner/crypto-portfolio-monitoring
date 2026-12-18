@@ -34,6 +34,8 @@ class SharedModuleArchitectureTest {
           .resideOutsideOfPackages(
               "..shared.infrastructure.config..",
               "..user.application.service..",
+              // ADR-0058 D6: almacén del reto de eliminación de cuenta.
+              "..user.infrastructure.outbound.redis..",
               "..shared.infrastructure.security.ratelimit..",
               "..portfolio.infrastructure.outbound.redis..",
               "..marketdata.infrastructure.outbound..",

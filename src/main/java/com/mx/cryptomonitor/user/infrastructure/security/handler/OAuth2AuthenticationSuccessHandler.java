@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mx.cryptomonitor.user.application.dto.response.AuthResult;
 import com.mx.cryptomonitor.user.application.service.AuthService;
 import com.mx.cryptomonitor.user.domain.model.User;
+import com.mx.cryptomonitor.user.domain.model.UserStatus;
 import com.mx.cryptomonitor.user.domain.repository.UserRepository;
 import com.mx.cryptomonitor.user.infrastructure.security.oidc.OidcUserWithDomain;
 
@@ -52,6 +53,15 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
       }
 
       User user = principal.domainUser();
+      // ADR-0058 D1: en gracia no se emite sesión; se cancela desde el correo.
+      if (user.getStatus() == UserStatus.DELETION_PENDING) {
+        redirectToFailure(response, "ACCOUNT_DELETION_PENDING");
+        return;
+      }
+      if (user.getStatus() != UserStatus.ACTIVE) {
+        redirectToFailure(response, "OAUTH2_TOKEN_ISSUE_FAILED");
+        return;
+      }
       user.setLastLogin(LocalDateTime.now());
       userRepository.save(user);
 

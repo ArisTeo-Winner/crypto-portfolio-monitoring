@@ -51,7 +51,9 @@ class EmailTemplateArtifactsTest {
 
     for (Map.Entry<String, String> entry : sums.entrySet()) {
       byte[] bytes = Files.readAllBytes(DIR.resolve(entry.getKey()));
-      assertThat(bytes).as("%s tiene CR: debe ir con LF", entry.getKey()).doesNotContain((byte) '\r');
+      assertThat(bytes)
+          .as("%s tiene CR: debe ir con LF", entry.getKey())
+          .doesNotContain((byte) '\r');
       String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
       assertThat(actual)
           .as("%s cambió sin volver a exportar (npm run export)", entry.getKey())
@@ -76,12 +78,15 @@ class EmailTemplateArtifactsTest {
   @Test
   @DisplayName("manifest.json declara exactamente las variables de EmailTemplate")
   void manifestMatchesTheEnum() throws IOException {
-    JsonNode templates = new ObjectMapper().readTree(DIR.resolve("manifest.json").toFile()).get("templates");
+    JsonNode templates =
+        new ObjectMapper().readTree(DIR.resolve("manifest.json").toFile()).get("templates");
     Set<String> names = new TreeSet<>();
     templates.propertyNames().forEach(names::add);
     assertThat(names)
         .isEqualTo(
-            Stream.of(EmailTemplate.values()).map(EmailTemplate::fileName).collect(Collectors.toCollection(TreeSet::new)));
+            Stream.of(EmailTemplate.values())
+                .map(EmailTemplate::fileName)
+                .collect(Collectors.toCollection(TreeSet::new)));
 
     for (EmailTemplate template : EmailTemplate.values()) {
       Set<String> declared = new TreeSet<>();

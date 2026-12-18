@@ -1,0 +1,9 @@
+Your account is still active
+
+You cancelled deleting your account. We won't erase anything, and you can sign in as usual.
+
+If this wasn't you, change your password: someone with access to your email cancelled the request.
+
+--
+We will never ask for your password or codes by email, phone or social media.
+You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.

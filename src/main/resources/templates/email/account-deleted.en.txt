@@ -1,0 +1,11 @@
+Your account was deleted
+
+The grace period ended and we deleted your account along with your portfolios, transactions, imports and calculations. You can no longer sign in with this email.
+
+We keep only a security record without your personal data, as our privacy policy requires. Backups expire on their own within 30 days.
+
+If you want to come back, you can create a new account at any time.
+
+--
+We will never ask for your password or codes by email, phone or social media.
+You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.

@@ -14,5 +14,8 @@ public interface PortfolioHistoryStorePort {
 
   void trimEquityHistory(UUID userId, Instant beforeExclusive, Duration ttl);
 
+  /** Borrado de cuenta (ADR-0058 D4): falla si no se pudo borrar, para que la saga reintente. */
+  void deleteEquityHistory(UUID userId);
+
   record PortfolioHistoryPoint(Instant timestamp, BigDecimal value) {}
 }

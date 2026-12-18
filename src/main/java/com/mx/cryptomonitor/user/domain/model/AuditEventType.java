@@ -49,7 +49,14 @@ public enum AuditEventType {
 
   PASSWORD_CHANGED(AuditOutcome.SUCCESS, true),
   EMAIL_VERIFIED(AuditOutcome.SUCCESS, true),
-  EMAIL_VERIFICATION_FAILED(AuditOutcome.FAILURE, false);
+  EMAIL_VERIFICATION_FAILED(AuditOutcome.FAILURE, false),
+  // ADR-0058: eliminación de cuenta.
+  ACCOUNT_DELETION_REQUESTED(AuditOutcome.SUCCESS, true),
+  ACCOUNT_DELETION_CODE_FAILED(AuditOutcome.FAILURE, false),
+  ACCOUNT_DELETION_CONFIRMED(AuditOutcome.SUCCESS, true),
+  ACCOUNT_DELETION_CANCELLED(AuditOutcome.SUCCESS, true),
+  ACCOUNT_ERASURE_COMPLETED(AuditOutcome.SUCCESS, true),
+  ACCOUNT_ERASURE_FAILED(AuditOutcome.FAILURE, false);
 
   private final AuditOutcome outcome;
   private final boolean durable;

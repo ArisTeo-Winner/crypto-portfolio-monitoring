@@ -13,6 +13,26 @@ import Welcome, {
   welcomeSubject,
   welcomeText,
 } from "../emails/welcome";
+import AccountDeletionCode, {
+  accountDeletionCodeSubject,
+  accountDeletionCodeText,
+  variables as accountDeletionCodeVariables,
+} from "../emails/account-deletion-code";
+import AccountDeletionScheduled, {
+  accountDeletionScheduledSubject,
+  accountDeletionScheduledText,
+  variables as accountDeletionScheduledVariables,
+} from "../emails/account-deletion-scheduled";
+import AccountDeletionCancelled, {
+  accountDeletionCancelledSubject,
+  accountDeletionCancelledText,
+  variables as accountDeletionCancelledVariables,
+} from "../emails/account-deletion-cancelled";
+import AccountDeleted, {
+  accountDeletedSubject,
+  accountDeletedText,
+  variables as accountDeletedVariables,
+} from "../emails/account-deleted";
 
 type TemplateDefinition = {
   name: string;
@@ -31,6 +51,34 @@ const TEMPLATES: readonly TemplateDefinition[] = [
     html: (locale) => render(<Welcome locale={locale} />),
     text: welcomeText,
     subject: welcomeSubject,
+  },
+  {
+    name: "account-deletion-code",
+    variables: accountDeletionCodeVariables,
+    html: (locale) => render(<AccountDeletionCode locale={locale} />),
+    text: accountDeletionCodeText,
+    subject: accountDeletionCodeSubject,
+  },
+  {
+    name: "account-deletion-scheduled",
+    variables: accountDeletionScheduledVariables,
+    html: (locale) => render(<AccountDeletionScheduled locale={locale} />),
+    text: accountDeletionScheduledText,
+    subject: accountDeletionScheduledSubject,
+  },
+  {
+    name: "account-deletion-cancelled",
+    variables: accountDeletionCancelledVariables,
+    html: (locale) => render(<AccountDeletionCancelled locale={locale} />),
+    text: accountDeletionCancelledText,
+    subject: accountDeletionCancelledSubject,
+  },
+  {
+    name: "account-deleted",
+    variables: accountDeletedVariables,
+    html: (locale) => render(<AccountDeleted locale={locale} />),
+    text: accountDeletedText,
+    subject: accountDeletedSubject,
   },
 ];
 

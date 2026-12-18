@@ -28,7 +28,8 @@ class UserDomainModelCoverageTest {
   @Test
   void userStatusEnumShouldContainExpectedValues() {
     assertThat(UserStatus.values())
-        .containsExactly(UserStatus.ACTIVE, UserStatus.SUSPENDED, UserStatus.DELETED);
+        .containsExactly(
+            UserStatus.ACTIVE, UserStatus.DELETION_PENDING, UserStatus.ERASING, UserStatus.ERASED);
   }
 
   @Test

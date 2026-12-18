@@ -8,7 +8,12 @@ import java.util.Set;
  * verifica al arrancar que los archivos coincidan.
  */
 public enum EmailTemplate {
-  WELCOME("welcome", Set.of("firstName", "dashboardUrl"));
+  WELCOME("welcome", Set.of("firstName", "dashboardUrl")),
+  ACCOUNT_DELETION_CODE("account-deletion-code", Set.of("code", "confirmUrl", "expiresInMinutes")),
+  ACCOUNT_DELETION_SCHEDULED(
+      "account-deletion-scheduled", Set.of("scheduledForLocal", "scheduledForUtc", "cancelUrl")),
+  ACCOUNT_DELETION_CANCELLED("account-deletion-cancelled", Set.of()),
+  ACCOUNT_DELETED("account-deleted", Set.of());
 
   private final String fileName;
   private final Set<String> variables;

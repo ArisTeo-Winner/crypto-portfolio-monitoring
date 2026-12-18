@@ -13,10 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.mx.cryptomonitor.user.application.dto.request.LoginRequest;
 import com.mx.cryptomonitor.user.application.dto.response.AuthResult;
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionPendingException;
 import com.mx.cryptomonitor.user.domain.exception.AuthenticationException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
 import com.mx.cryptomonitor.user.domain.model.Session;
 import com.mx.cryptomonitor.user.domain.model.User;
+import com.mx.cryptomonitor.user.domain.model.UserStatus;
 import com.mx.cryptomonitor.user.domain.port.TokenIssuerPort;
 import com.mx.cryptomonitor.user.domain.repository.SessionRepository;
 import com.mx.cryptomonitor.user.domain.repository.UserRepository;
@@ -49,6 +51,8 @@ public class AuthService {
               .orElseThrow(() -> new AuthenticationException("Credenciales invalidas"));
 
       user = authenticationService.authenticate(normalizedEmail, loginRequest.password());
+      // ADR-0058 D1: después de la contraseña, para no revelar el estado a quien no la conoce.
+      requireLoginAllowed(user);
       UserDetails userDetails = userDetailsService.loadUserByUsername(normalizedEmail);
       if (userDetails == null) {
         throw new AuthenticationException("Credenciales invalidas");
@@ -101,6 +105,16 @@ public class AuthService {
     return email == null ? null : email.trim().toLowerCase();
   }
 
+  /** En gracia se avisa para cancelar por correo; borrada o en borrado, como credenciales malas. */
+  static void requireLoginAllowed(User user) {
+    if (user.getStatus() == UserStatus.DELETION_PENDING) {
+      throw new AccountDeletionPendingException();
+    }
+    if (user.getStatus() != UserStatus.ACTIVE) {
+      throw new AuthenticationException("Credenciales invalidas");
+    }
+  }
+
   /**
    * Revoca la sesión asociada al refresh token.
    *
@@ -150,6 +164,7 @@ public class AuthService {
 
   @Transactional
   public AuthResult issueTokensForUser(User user, HttpServletRequest request) {
+    requireLoginAllowed(user);
     String ipAddress =
         Optional.ofNullable(request.getHeader("X-Forwarded-For"))
             .filter(s -> !s.isBlank())

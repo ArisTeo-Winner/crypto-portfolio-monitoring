@@ -24,6 +24,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.mx.cryptomonitor.user.api.events.PasswordChangedEvent;
@@ -32,6 +33,7 @@ import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
 import com.mx.cryptomonitor.user.application.dto.response.UserResponse;
 import com.mx.cryptomonitor.user.application.mapper.UserMapper;
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionBlockedException;
 import com.mx.cryptomonitor.user.domain.exception.UserRegistrationConflictException;
 import com.mx.cryptomonitor.user.domain.model.AuditEventType;
 import com.mx.cryptomonitor.user.domain.model.Role;
@@ -390,6 +392,21 @@ class UserServiceTest {
     verify(refreshTokenStoreService).revokeAllByUserId(testUser.getId());
     verify(auditLogService).detachUserFromAuditLogs(testUser.getId());
     verify(userRepository).deleteById(testUser.getId());
+  }
+
+  @Test
+  void deleteMeBlockedByReferencingDataKeepsRefreshTokens() {
+    when(userRepository.findByEmailIgnoreCase(testUser.getEmail()))
+        .thenReturn(Optional.of(testUser));
+    org.mockito.Mockito.doThrow(new DataIntegrityViolationException("fk_transaction_user"))
+        .when(userRepository)
+        .flush();
+
+    assertThatThrownBy(() -> userService.deleteMe(testUser.getEmail()))
+        .isInstanceOf(AccountDeletionBlockedException.class)
+        .hasCauseInstanceOf(DataIntegrityViolationException.class);
+
+    verify(refreshTokenStoreService, org.mockito.Mockito.never()).revokeAllByUserId(any());
   }
 
   @Test

@@ -1,0 +1,15 @@
+Confirm deleting your account
+
+We received a request to delete your account. To confirm it, enter this code on the screen where you requested it:
+
+{{code}}
+
+The code expires in {{expiresInMinutes}} minutes and can be used only once.
+
+Confirm deletion: {{confirmUrl}}
+
+If this wasn't you, do nothing: your account stays active. We recommend changing your password.
+
+--
+We will never ask for your password or codes by email, phone or social media.
+You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.

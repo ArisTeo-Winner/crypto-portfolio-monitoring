@@ -12,5 +12,42 @@
     "body": "Tu correo quedó verificado y tu cuenta está activa. Ya tienes acceso a todas las funciones.",
     "cta": "Ir a mi portafolio",
     "fallbackLink": "Si el botón no funciona, copia y pega este enlace en tu navegador:"
+  },
+  "accountDeletionCode": {
+    "subject": "Código para eliminar tu cuenta",
+    "preview": "Usa este código para confirmar la eliminación de tu cuenta.",
+    "heading": "Confirma la eliminación de tu cuenta",
+    "body": "Recibimos una solicitud para eliminar tu cuenta. Para confirmarla, escribe este código en la pantalla donde lo pediste:",
+    "expires": "El código vence en {{expiresInMinutes}} minutos y solo se puede usar una vez.",
+    "orButton": "O confirma desde este botón:",
+    "cta": "Confirmar eliminación",
+    "notYou": "Si no fuiste tú, no hagas nada: tu cuenta sigue activa. Te recomendamos cambiar tu contraseña.",
+    "fallbackLink": "Si el botón no funciona, copia y pega este enlace en tu navegador:"
+  },
+  "accountDeletionScheduled": {
+    "subject": "Recibimos tu solicitud de eliminación",
+    "preview": "Tu cuenta se eliminará en la fecha indicada. Aún puedes cancelarlo.",
+    "heading": "Tu cuenta está programada para eliminarse",
+    "body": "Confirmaste la eliminación de tu cuenta. Cerramos todas tus sesiones y no podrás iniciar sesión mientras la solicitud esté vigente.",
+    "when": "Eliminaremos tu cuenta el {{scheduledForLocal}} ({{scheduledForUtc}}).",
+    "what": "Se borrarán de forma permanente tus portafolios, transacciones, importaciones, notificaciones y cálculos. Esta acción no se puede deshacer después de esa fecha.",
+    "notYou": "¿No fuiste tú o cambiaste de opinión? Puedes cancelar hasta esa fecha:",
+    "cta": "No fui yo / Cancelar eliminación",
+    "fallbackLink": "Si el botón no funciona, copia y pega este enlace en tu navegador:"
+  },
+  "accountDeletionCancelled": {
+    "subject": "Cancelaste la eliminación de tu cuenta",
+    "preview": "Tu cuenta sigue activa.",
+    "heading": "Tu cuenta sigue activa",
+    "body": "Cancelaste la eliminación de tu cuenta. No borraremos nada y puedes iniciar sesión como siempre.",
+    "notYou": "Si no fuiste tú, cambia tu contraseña: alguien con acceso a tu correo canceló la solicitud."
+  },
+  "accountDeleted": {
+    "subject": "Tu cuenta fue eliminada",
+    "preview": "Borramos tu cuenta y tus datos.",
+    "heading": "Tu cuenta fue eliminada",
+    "body": "Terminó el periodo de gracia y borramos tu cuenta junto con tus portafolios, transacciones, importaciones y cálculos. Ya no puedes iniciar sesión con este correo.",
+    "retention": "Conservamos solo un registro de seguridad sin tus datos personales, como exige nuestra política de privacidad. Las copias de respaldo caducan solas en un máximo de 30 días.",
+    "comeBack": "Si quieres volver, puedes crear una cuenta nueva cuando quieras."
   }
 }

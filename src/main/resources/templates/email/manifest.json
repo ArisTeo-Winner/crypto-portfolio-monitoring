@@ -10,6 +10,42 @@
         "dashboardUrl",
         "firstName"
       ]
+    },
+    "account-deletion-code": {
+      "locales": [
+        "es",
+        "en"
+      ],
+      "variables": [
+        "code",
+        "confirmUrl",
+        "expiresInMinutes"
+      ]
+    },
+    "account-deletion-scheduled": {
+      "locales": [
+        "es",
+        "en"
+      ],
+      "variables": [
+        "cancelUrl",
+        "scheduledForLocal",
+        "scheduledForUtc"
+      ]
+    },
+    "account-deletion-cancelled": {
+      "locales": [
+        "es",
+        "en"
+      ],
+      "variables": []
+    },
+    "account-deleted": {
+      "locales": [
+        "es",
+        "en"
+      ],
+      "variables": []
     }
   }
 }
