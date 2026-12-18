@@ -93,6 +93,17 @@ public class TokenService {
                   return new UserNotFoundException("Usuario no encontrado");
                 });
 
+    try {
+      AuthService.requireLoginAllowed(user);
+    } catch (RuntimeException ex) {
+      refreshTokenStoreService.markRevokedByRawToken(refreshTokenValue);
+      auditLogService.log(
+          AuditEventType.TOKEN_REFRESH_FAILED,
+          "Refresh failed because account status is " + user.getStatus(),
+          userId);
+      throw ex;
+    }
+
     if (storedRefreshToken.sessionId() == null) {
       auditLogService.log(
           AuditEventType.TOKEN_REFRESH_FAILED,
@@ -112,6 +123,16 @@ public class TokenService {
                       userId);
                   return new SessionNotFoundException("Sesion no encontrada");
                 });
+
+    // The DB session is the source of truth: Redis revocation runs after commit and may fail.
+    if (!session.isActive()) {
+      refreshTokenStoreService.markRevokedByRawToken(refreshTokenValue);
+      auditLogService.log(
+          AuditEventType.TOKEN_REFRESH_FAILED,
+          "Refresh failed because session is no longer active",
+          userId);
+      throw new InvalidTokenException("Token revocado o expirado");
+    }
 
     closeSession(session.getSessionId());
 

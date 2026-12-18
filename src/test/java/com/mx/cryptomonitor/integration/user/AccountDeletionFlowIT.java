@@ -1,7 +1,9 @@
 package com.mx.cryptomonitor.integration.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.jayway.jsonpath.JsonPath;
@@ -27,6 +30,7 @@ import com.mx.cryptomonitor.integration.user.support.UserModuleIntegrationTest;
 import com.mx.cryptomonitor.user.application.dto.request.LoginRequest;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender.SecureEmail;
+import com.mx.cryptomonitor.user.application.service.RefreshTokenStoreService;
 import com.mx.cryptomonitor.user.domain.model.User;
 import com.mx.cryptomonitor.user.domain.model.UserStatus;
 import com.mx.cryptomonitor.user.domain.repository.AccountDeletionRequestRepository;
@@ -49,6 +53,7 @@ class AccountDeletionFlowIT extends UserModuleIntegrationTest {
       Pattern.compile("/account/delete/cancel\\?token=([A-Za-z0-9_-]{43})");
 
   @MockitoBean private SecureEmailSender mailPort;
+  @MockitoSpyBean private RefreshTokenStoreService refreshTokenStoreService;
   @Autowired private UserRepository userRepository;
   @Autowired private AccountDeletionRequestRepository deletionRepository;
 
@@ -105,6 +110,29 @@ class AccountDeletionFlowIT extends UserModuleIntegrationTest {
         .isEqualTo(UserStatus.ACTIVE);
     mail("Cancelaste la eliminación de tu cuenta");
     login(email).andExpect(status().isOk());
+  }
+
+  @Test
+  void refreshIsRejectedInGraceEvenIfRedisRevocationNeverHappened() throws Exception {
+    Tokens tokens = registerAndLogin();
+    verifiedEmailOf(tokens);
+    // Simulates Redis failing after commit: the refresh token stays unrevoked in Redis.
+    doNothing().when(refreshTokenStoreService).revokeAllByUserId(any());
+
+    requestDeletion(tokens, "ELIMINAR MI CUENTA", "es").andExpect(status().isAccepted());
+    String code = find(CODE, mail("Código para eliminar tu cuenta").text());
+    confirmWithCode(tokens, code).andExpect(status().isAccepted());
+
+    assertThat(refreshTokenStoreService.findByRawToken(tokens.refreshToken()).orElseThrow().revoked())
+        .isFalse();
+    mockMvc
+        .perform(
+            post("/api/v1/tokens/refresh")
+                .cookie(new Cookie("refresh_token", tokens.refreshToken())))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.errorCode").value("ACCOUNT_DELETION_PENDING"));
+    assertThat(refreshTokenStoreService.findByRawToken(tokens.refreshToken()).orElseThrow().revoked())
+        .isTrue();
   }
 
   @Test

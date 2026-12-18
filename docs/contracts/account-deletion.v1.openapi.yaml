@@ -262,6 +262,9 @@ paths:
         responde 403 `ACCOUNT_DELETION_PENDING` (mostrar "Tu cuenta está
         programada para eliminarse; revisa tu correo para cancelar"). Una
         cuenta `ERASED` responde igual que credenciales inválidas.
+        `POST /tokens/refresh` aplica la misma regla: en `DELETION_PENDING`
+        responde 403 `ACCOUNT_DELETION_PENDING` (el BFF limpia cookies y
+        muestra el mismo aviso) y con la sesión cerrada responde 401.
       security: []
       responses:
         '403':
