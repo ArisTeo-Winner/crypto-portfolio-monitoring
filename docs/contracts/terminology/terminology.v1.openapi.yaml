@@ -126,7 +126,7 @@ paths:
                         replacedBy: null
                         resolvedFrom: { locale: es, region: null, assetClass: null, level: null }
                       fin.pnl.unrealized:
-                        label: Ganancia no realizada
+                        label: Resultado no realizado
                         short: No realizada
                         definition: Diferencia entre el valor actual de lo que tienes y lo que pagaste por ello. Puede ser negativa.
                         conceptVersion: 1.0.0

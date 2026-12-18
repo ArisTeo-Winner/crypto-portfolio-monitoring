@@ -87,11 +87,11 @@ class TerminologyApiIT {
     mockMvc
         .perform(get(ES_MX))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.version").value("1.1.0"))
+        .andExpect(jsonPath("$.version").value("1.1.2"))
         .andExpect(jsonPath("$.terms.length()").value(9))
         .andExpect(jsonPath("$.terms['fin.invested.cumulative'].label").value("Total invertido"))
         .andExpect(jsonPath("$.terms['fin.costBasis.open'].short").value("Costo abierto"))
-        .andExpect(jsonPath("$.terms['fin.pnl.allTime'].conceptVersion").value("1.0.0"))
+        .andExpect(jsonPath("$.terms['fin.pnl.allTime'].conceptVersion").value("1.0.2"))
         .andExpect(jsonPath("$.terms['fin.pnl.allTime'].status").value("approved"))
         .andExpect(jsonPath("$.terms['fin.shares']").doesNotExist());
 
@@ -125,7 +125,7 @@ class TerminologyApiIT {
             .andExpect(jsonPath("$.version").value("1.2.0"))
             .andExpect(jsonPath("$.terms.length()").value(11))
             .andExpect(
-                jsonPath("$.terms['fin.pnl.unrealized'].label").value("Ganancia no realizada"))
+                jsonPath("$.terms['fin.pnl.unrealized'].label").value("Resultado no realizado"))
             .andExpect(jsonPath("$.terms['fin.fixedIncome.government'].label").value("CETES"))
             .andExpect(
                 jsonPath("$.terms['fin.fixedIncome.government'].resolvedFrom.region").value("MX"))
@@ -148,7 +148,7 @@ class TerminologyApiIT {
     mockMvc
         .perform(get("/api/v1/terminology?locale=en&domain=transactions"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].label").value("Unrealized gain"));
+        .andExpect(jsonPath("$.terms['fin.pnl.unrealized'].label").value("Unrealized result"));
   }
 
   @Test
