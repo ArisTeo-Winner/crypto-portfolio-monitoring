@@ -1,0 +1,16 @@
+{
+  "layout": {
+    "brand": "Crypto Portfolio Monitor",
+    "footerNotice": "Recibiste este correo porque tienes una cuenta en Crypto Portfolio Monitor. Es un mensaje de servicio: no incluye publicidad.",
+    "footerSecurity": "Nunca te pediremos tu contraseña ni códigos por correo, teléfono o redes sociales."
+  },
+  "welcome": {
+    "subject": "Tu cuenta está lista",
+    "preview": "Tu correo quedó verificado. Ya puedes usar todas las funciones.",
+    "greetingWithName": "¡Hola, {{firstName}}!",
+    "greetingWithoutName": "¡Te damos la bienvenida!",
+    "body": "Tu correo quedó verificado y tu cuenta está activa. Ya tienes acceso a todas las funciones.",
+    "cta": "Ir a mi portafolio",
+    "fallbackLink": "Si el botón no funciona, copia y pega este enlace en tu navegador:"
+  }
+}

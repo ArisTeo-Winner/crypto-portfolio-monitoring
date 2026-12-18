@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "templates": {
+    "welcome": {
+      "locales": [
+        "es",
+        "en"
+      ],
+      "variables": [
+        "dashboardUrl",
+        "firstName"
+      ]
+    }
+  }
+}

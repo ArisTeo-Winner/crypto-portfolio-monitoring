@@ -1,0 +1,27 @@
+{
+  "name": "crypto-portfolio-email-templates",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Diseño de correos con React Email (ADR-0059). Solo tiempo de diseño: se exporta HTML a src/main/resources/templates/email; nunca se despliega.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "email dev --dir emails --port 3001",
+    "export": "tsx scripts/export.tsx",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-email": "6.11.21"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "4.23.16",
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,9 @@
+{{#firstName}}¡Hola, {{firstName}}!{{/firstName}}{{^firstName}}¡Te damos la bienvenida!{{/firstName}}
+
+Tu correo quedó verificado y tu cuenta está activa. Ya tienes acceso a todas las funciones.
+
+Ir a mi portafolio: {{dashboardUrl}}
+
+--
+Nunca te pediremos tu contraseña ni códigos por correo, teléfono o redes sociales.
+Recibiste este correo porque tienes una cuenta en Crypto Portfolio Monitor. Es un mensaje de servicio: no incluye publicidad.

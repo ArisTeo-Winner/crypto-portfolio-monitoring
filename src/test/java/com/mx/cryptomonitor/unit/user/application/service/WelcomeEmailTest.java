@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import com.mx.cryptomonitor.shared.infrastructure.outbound.mail.MustacheEmailTemplateRenderer;
 import com.mx.cryptomonitor.user.api.events.EmailVerifiedEvent;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender;
 import com.mx.cryptomonitor.user.application.port.out.SecureEmailSender.SecureEmail;
@@ -48,7 +49,7 @@ class WelcomeEmailTest {
         new SecurityNotificationService(
             userRepository,
             new PasswordChangedEmailRenderer(),
-            new WelcomeEmailRenderer(),
+            new WelcomeEmailRenderer(new MustacheEmailTemplateRenderer()),
             emailSender,
             redisTemplate,
             "https://app.example.com/");
@@ -115,7 +116,7 @@ class WelcomeEmailTest {
   @Test
   void theSpanishWelcomeEscapesTheNameAndHasNoSecrets() {
     SecureEmail mail =
-        new WelcomeEmailRenderer()
+        new WelcomeEmailRenderer(new MustacheEmailTemplateRenderer())
             .render("ana@example.com", "<b>Ana</b>", "es", "https://app.example.com/es/dashboard");
 
     assertThat(mail.subject()).isEqualTo("Tu cuenta está lista");
