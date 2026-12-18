@@ -1,2 +1,5 @@
 # Los contratos se publican con SHA256SUMS sobre bytes LF: Git no debe convertirlos a CRLF.
 docs/contracts/** text eol=lf
+# ADR-0059: plantillas de correo exportadas (SHA256SUMS sobre bytes LF) y su proyecto de diseño.
+src/main/resources/templates/email/** text eol=lf
+email-templates/** text eol=lf

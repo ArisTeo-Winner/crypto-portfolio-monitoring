@@ -1,0 +1,9 @@
+{{#firstName}}Welcome, {{firstName}}!{{/firstName}}{{^firstName}}Welcome!{{/firstName}}
+
+Your email is verified and your account is active. You now have access to every feature.
+
+Go to my portfolio: {{dashboardUrl}}
+
+--
+We will never ask for your password or codes by email, phone or social media.
+You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.

@@ -35,3 +35,6 @@ Dockerfile*
 dockerfile
 Jenkinsfile*
 README*.md
+
+# ADR-0059: proyecto de diseño de correos (Node); la imagen solo usa el HTML exportado en src/.
+email-templates/

@@ -1,0 +1,16 @@
+{
+  "layout": {
+    "brand": "Crypto Portfolio Monitor",
+    "footerNotice": "You received this email because you have a Crypto Portfolio Monitor account. This is a service message, not advertising.",
+    "footerSecurity": "We will never ask for your password or codes by email, phone or social media."
+  },
+  "welcome": {
+    "subject": "Your account is ready",
+    "preview": "Your email is verified. You can now use every feature.",
+    "greetingWithName": "Welcome, {{firstName}}!",
+    "greetingWithoutName": "Welcome!",
+    "body": "Your email is verified and your account is active. You now have access to every feature.",
+    "cta": "Go to my portfolio",
+    "fallbackLink": "If the button does not work, copy and paste this link into your browser:"
+  }
+}

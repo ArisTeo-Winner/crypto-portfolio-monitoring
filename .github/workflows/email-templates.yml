@@ -1,0 +1,58 @@
+name: Email templates · export check (ADR-0059)
+
+# Vuelve a exportar las plantillas de React Email y falla si el HTML commiteado en
+# src/main/resources/templates/email difiere (alguien editó un .tsx sin exportar o editó el HTML a
+# mano). Node solo corre aquí y en el equipo de diseño; nunca en la imagen de producción.
+
+on:
+  push:
+    paths:
+      - 'email-templates/**'
+      - 'src/main/resources/templates/email/**'
+      - '.github/workflows/email-templates.yml'
+  pull_request:
+    paths:
+      - 'email-templates/**'
+      - 'src/main/resources/templates/email/**'
+      - '.github/workflows/email-templates.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-templates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  export-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: email-templates
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: email-templates/package-lock.json
+
+      - name: Install (lockfile only)
+        run: npm ci --no-fund
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Export
+        run: npm run export
+
+      - name: Exported HTML must match the commit
+        working-directory: .
+        run: |
+          git status --porcelain -- src/main/resources/templates/email
+          git diff --exit-code -- src/main/resources/templates/email
+          test -z "$(git status --porcelain -- src/main/resources/templates/email)"
