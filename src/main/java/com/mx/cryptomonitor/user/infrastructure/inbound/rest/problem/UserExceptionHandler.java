@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.mx.cryptomonitor.user.domain.exception.AccountDeletionBlockedException;
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionRequiresVerificationException;
 import com.mx.cryptomonitor.user.domain.exception.AuthenticationException;
 import com.mx.cryptomonitor.user.domain.exception.InvalidTokenException;
 import com.mx.cryptomonitor.user.domain.exception.TooManyEmailVerifyRequestsException;
@@ -121,6 +122,25 @@ public class UserExceptionHandler {
             "ACCOUNT_DELETION_BLOCKED",
             List.of());
     return toProblemResponse(problem);
+  }
+
+  @ExceptionHandler(AccountDeletionRequiresVerificationException.class)
+  public ResponseEntity<ProblemDetail> handleAccountDeletionRequiresVerification(
+      HttpServletRequest request) {
+    ProblemDetail problem =
+        UserProblemDetailsFactory.create(
+            HttpStatus.CONFLICT,
+            "account-deletion-requires-verification",
+            "Conflict",
+            "Account deletion now requires email verification. Use /api/v1/me/account/deletion.",
+            request,
+            "ACCOUNT_DELETION_REQUIRES_VERIFICATION",
+            List.of());
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .header("Deprecation", "true")
+        .header("Link", "</api/v1/me/account/deletion>; rel=\"successor-version\"")
+        .body(problem);
   }
 
   @ExceptionHandler({

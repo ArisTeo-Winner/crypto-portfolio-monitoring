@@ -382,41 +382,19 @@ class UserServiceTest {
   }
 
   @Test
-  void deleteMeShouldCascadeCleanup() {
-    when(userRepository.findByEmailIgnoreCase(testUser.getEmail()))
-        .thenReturn(Optional.of(testUser));
-
-    userService.deleteMe(testUser.getEmail());
-
-    verify(sessionRepository).deleteAllByUserId(testUser.getId());
-    verify(refreshTokenStoreService).revokeAllByUserId(testUser.getId());
-    verify(auditLogService).detachUserFromAuditLogs(testUser.getId());
-    verify(userRepository).deleteById(testUser.getId());
-  }
-
-  @Test
-  void deleteMeBlockedByReferencingDataKeepsRefreshTokens() {
-    when(userRepository.findByEmailIgnoreCase(testUser.getEmail()))
-        .thenReturn(Optional.of(testUser));
+  void deleteUserByIdBlockedByReferencingDataKeepsRefreshTokens() {
+    when(userRepository.findById(testUser.getId())).thenReturn(Optional.of(testUser));
     org.mockito.Mockito.doThrow(new DataIntegrityViolationException("fk_transaction_user"))
         .when(userRepository)
         .flush();
 
-    assertThatThrownBy(() -> userService.deleteMe(testUser.getEmail()))
+    assertThatThrownBy(() -> userService.deleteUserById(testUser.getId()))
         .isInstanceOf(AccountDeletionBlockedException.class)
         .hasCauseInstanceOf(DataIntegrityViolationException.class);
 
     verify(refreshTokenStoreService, org.mockito.Mockito.never()).revokeAllByUserId(any());
   }
 
-  @Test
-  void deleteMeShouldThrowWhenMissing() {
-    when(userRepository.findByEmailIgnoreCase("missing@example.com")).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> userService.deleteMe("missing@example.com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("User not found");
-  }
 
   @Test
   void changePasswordShouldPersistNewHashWhenCurrentPasswordMatches() {

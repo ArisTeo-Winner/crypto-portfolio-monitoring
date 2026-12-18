@@ -263,15 +263,6 @@ public class UserService {
     return userMapper.toResponse(userRepository.save(user));
   }
 
-  @Transactional
-  public void deleteMe(String email) {
-    User user =
-        userRepository
-            .findByEmailIgnoreCase(normalizeEmail(email))
-            .orElseThrow(() -> new IllegalArgumentException("User not found"));
-    deleteAccountRows(user.getId());
-  }
-
   /**
    * El flush fuerza aquí la revisión de las FK: si otra tabla todavía referencia al usuario, la
    * transacción se revierte entera y los refresh tokens (Redis, fuera de la transacción) siguen

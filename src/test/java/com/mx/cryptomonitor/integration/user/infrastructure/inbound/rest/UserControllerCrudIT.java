@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -940,16 +941,21 @@ class UserControllerCrudIT extends UserModuleIntegrationTest {
   class DeleteMe {
 
     @Test
-    @DisplayName("204 — elimina la cuenta y borra el usuario de la base de datos")
-    void deleteMe_happyPath_userRemovedFromDb() throws Exception {
+    @DisplayName("409 — obsoleto (ADR-0058 F3): no borra y apunta al flujo verificado")
+    void deleteMe_isRetired_returns409AndKeepsUser() throws Exception {
       Tokens tokens = registerAndLogin();
       String email = JsonPath.read(getMe(tokens), "$.email");
 
       mockMvc
           .perform(delete(BASE + "/me").header("Authorization", bearer(tokens)))
-          .andExpect(status().isNoContent());
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.errorCode").value("ACCOUNT_DELETION_REQUIRES_VERIFICATION"))
+          .andExpect(header().string("Deprecation", "true"))
+          .andExpect(
+              header()
+                  .string("Link", "</api/v1/me/account/deletion>; rel=\"successor-version\""));
 
-      assertThat(userRepository.findByEmailIgnoreCase(email)).isEmpty();
+      assertThat(userRepository.findByEmailIgnoreCase(email)).isPresent();
     }
 
     @Test
@@ -966,21 +972,6 @@ class UserControllerCrudIT extends UserModuleIntegrationTest {
           .andExpect(status().isUnauthorized());
     }
 
-    @Test
-    @DisplayName("aislamiento — eliminar A no afecta la cuenta de B")
-    void deleteMe_isolation_doesNotAffectOtherUser() throws Exception {
-      Tokens tokensA = registerAndLogin();
-      Tokens tokensB = registerAndLogin();
-
-      mockMvc
-          .perform(delete(BASE + "/me").header("Authorization", bearer(tokensA)))
-          .andExpect(status().isNoContent());
-
-      mockMvc
-          .perform(get(BASE + "/me").header("Authorization", bearer(tokensB)))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$.active").value(true));
-    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

@@ -278,7 +278,7 @@ Sobre la gracia:
    - el job con candado;
    - anonimización y correo C3;
    - migración que quita el `ON DELETE CASCADE` de `portfolios`.
-4. [ ] **F3 — retiro.** `DELETE /api/v1/users/me` responde 409 deprecado; se elimina cuando el frontend migre.
+4. [x] **F3 — retiro.** (2026-12-18) `DELETE /api/v1/users/me` responde siempre 409 `ACCOUNT_DELETION_REQUIRES_VERIFICATION` con `Deprecation: true` y `Link: </api/v1/me/account/deletion>; rel="successor-version"`; ya no borra. `UserService.deleteMe` se eliminó y `AccountDeletionBlockedIT` se retiró (el 409 `ACCOUNT_DELETION_BLOCKED` de F0 ya no es alcanzable por esta ruta; sigue cubierto en `UserServiceTest` para el borrado de admin). El endpoint se eliminará del todo cuando el frontend confirme que no queda ningún uso.
 5. [ ] **Pruebas obligatorias:**
    - reglas ArchUnit de D6;
    - casos nuevos en `SensitiveRequestToStringRedactionUnitTest` y `AuthNoSecretsInLogsUnitTest`;
@@ -296,7 +296,7 @@ Sobre la gracia:
 - **Refresh (corrección posterior de seguridad):** `POST /tokens/refresh` también llama a `requireLoginAllowed` (403 `ACCOUNT_DELETION_PENDING` en gracia) y rechaza con 401 si la sesión de la base ya no está activa, revocando en ambos casos el token presentado. Así, si la revocación en Redis posterior al commit falla, la base sigue cerrando el paso.
 - **Correos C1, C2 y C2c** son plantillas de ADR-0059 (`email-templates/emails/account-deletion-*.tsx`). Para usarlas, la rama fusiona `feature/email-templates-adr0059`.
 - **Límites:** pedir 3/día por cuenta, confirmar 10/h por cuenta, y los dos enlaces públicos 5 por token cada 15 min con tope global de 300/min. Los reenvíos esperan 60, 120 y 240 s; antes de tiempo, o con los 3 agotados, responden 429 con `Retry-After`.
-- **Pendiente para F3:** `DELETE /api/v1/users/me` sigue borrando en el acto (con el 409 `ACCOUNT_DELETION_BLOCKED` de F0) hasta que el frontend migre.
+- **F3 hecha:** `DELETE /api/v1/users/me` ya no borra (ver F3).
 
 ## Enmienda a D4 (2026-12-18, F2): los módulos borran en secuencia, no en paralelo
 

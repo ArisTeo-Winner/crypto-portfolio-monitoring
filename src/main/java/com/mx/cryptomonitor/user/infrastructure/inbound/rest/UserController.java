@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mx.cryptomonitor.user.domain.exception.AccountDeletionRequiresVerificationException;
 import com.mx.cryptomonitor.user.application.dto.request.PasswordChangeRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserMeUpdateRequest;
 import com.mx.cryptomonitor.user.application.dto.request.UserRegistrationRequest;
@@ -156,25 +157,23 @@ public class UserController {
     return ResponseEntity.ok(userService.updateMe(email, request));
   }
 
-  @Operation(summary = "Eliminar cuenta", description = "Elimina la cuenta del usuario autenticado")
+  @Operation(
+      summary = "Eliminar cuenta (obsoleto)",
+      description =
+          "ADR-0058 F3: ya no borra. Responde siempre 409 ACCOUNT_DELETION_REQUIRES_VERIFICATION;"
+              + " usar /api/v1/me/account/deletion.",
+      deprecated = true)
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "Cuenta eliminada"),
         @ApiResponse(responseCode = "401", description = "No autorizado"),
-        @ApiResponse(responseCode = "429", description = "Demasiadas solicitudes"),
-        @ApiResponse(responseCode = "500", description = "Error interno del servidor")
+        @ApiResponse(responseCode = "409", description = "Usar el flujo verificado"),
+        @ApiResponse(responseCode = "429", description = "Demasiadas solicitudes")
       })
+  @Deprecated
   @DeleteMapping("/me")
-  public ResponseEntity<Void> deleteMe(
-      HttpServletRequest httpRequest,
-      org.springframework.security.core.Authentication authentication) {
+  public ResponseEntity<Void> deleteMe(HttpServletRequest httpRequest) {
     meDeleteRateLimiter.validateOrThrow(httpRequest);
-    String email = authentication != null ? authentication.getName() : null;
-    if (email == null || email.isBlank()) {
-      throw new IllegalArgumentException("User not authenticated");
-    }
-    userService.deleteMe(email);
-    return ResponseEntity.noContent().build();
+    throw new AccountDeletionRequiresVerificationException();
   }
 
   @Operation(summary = "Obtener usuario por email", description = "Busca un usuario por su correo")
