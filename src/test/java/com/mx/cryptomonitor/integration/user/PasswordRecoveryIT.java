@@ -57,9 +57,13 @@ class PasswordRecoveryIT extends UserModuleIntegrationTest {
 
   @Test
   void unknownEmailAnswersTheSameAndSendsNothing() throws Exception {
-    forgot("nadie_" + UUID.randomUUID() + "@test.local", "es").andExpect(status().isAccepted());
+    String unknown = "nadie_" + UUID.randomUUID() + "@test.local";
+    forgot(unknown, "es").andExpect(status().isAccepted());
 
-    verify(mailPort, after(1_000).never()).send(org.mockito.ArgumentMatchers.any());
+    // Solo importa el destinatario desconocido: correos asíncronos de registros hechos en otras
+    // pruebas de la clase pueden llegar al mock dentro de esta misma ventana.
+    verify(mailPort, after(1_000).never())
+        .send(org.mockito.ArgumentMatchers.argThat(mail -> unknown.equalsIgnoreCase(mail.to())));
   }
 
   @Test
